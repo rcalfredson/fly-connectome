@@ -1093,6 +1093,26 @@ this pipeline to all 18 audited vDeltaE and eight hDeltaG bodies via
 `run_spatial_data_probe(..., full_population=True)`. Coordinate extraction inherits
 that verified selection; mesh-context exports add compartment overviews,
 per-body spatial profiles and paginated histograms while preserving pilot defaults.
+
+To reproduce the hΔG output-column assignments for the home-vector replay,
+run this offline against the saved coordinates and circuit:
+
+```bash
+python -m fly_connectome.hdeltag_column_map \
+  results/vdeltae-hdeltag-population-coordinates-20261030 \
+  --circuit results/cx-sugar-reliable-return-training-seed0-20261113/circuit.json \
+  --output results/hdeltag-column-map
+```
+
+`landmark_distances.csv` records the site counts, XYZ centers, and distances
+from each axonal center to all eight dendritic landmarks. The command filters
+to layer-6 presynaptic sites on axons and postsynaptic sites on dendrites,
+converts coordinates to micrometers using the archive's scale, then computes
+coordinate-wise medians and repeats the calculation with means. Both center
+definitions recover the same four-column shift. Distances are between synapse
+cloud centers. Physical column boundaries and alignment to world heading are
+outside this calculation. `manifest.json` records source and script hashes.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
