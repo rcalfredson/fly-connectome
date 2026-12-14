@@ -1131,6 +1131,41 @@ the exact home vector, leaky outward displacement, and delayed travel angles
 every 0.1 seconds during the continuation. The leak times and delays define
 the candidate predictions before any neural activity is inspected.
 
+To measure the hΔG bump on those paths with the frozen standard checkpoint:
+
+```bash
+python -m fly_connectome.home_vector.analysis.hdeltag_replay \
+  --training results/cx-sugar-reliable-return-training-seed0-20261113 \
+  --setup results/hdeltag-replay-setup \
+  --column-audit results/hdeltag-column-map \
+  --output results/hdeltag-replay-frozen-standard
+```
+
+`replay_traces.csv` contains the eight column activities, population mean,
+first-harmonic amplitude and phase, and the existing affine home-vector readout.
+`square_pair_comparison.csv` gives the difference between the two bump vectors
+and compares their unsigned phase separation with the trajectory-only
+predictions. Unsigned separation is independent of the angular origin and
+handedness of the anatomical frame. Interpret phase together with amplitude.
+The per-heading plots show the phase comparison, amplitudes, and decoded
+separation.
+
+To check whether the measured bump difference keeps a fixed direction while
+decaying exponentially, run the offline comparison on a completed replay:
+
+```bash
+python -m fly_connectome.home_vector.analysis.hdeltag_difference \
+  --replay results/hdeltag-replay-frozen-standard \
+  --output results/hdeltag-difference
+```
+
+The comparison uses each heading's initial difference vector as its reference.
+The parallel component starts at one and the perpendicular component starts at
+zero. Under ideal leak, the first decays exponentially and the second stays
+zero. The command writes both components, their magnitude, and comparisons to
+the leak times already specified in the replay design. It uses the saved replay
+and its linked design file.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
