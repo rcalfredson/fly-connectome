@@ -1113,6 +1113,24 @@ definitions recover the same four-column shift. Distances are between synapse
 cloud centers. Physical column boundaries and alignment to world heading are
 outside this calculation. `manifest.json` records source and script hashes.
 
+To set up the matched-square replay and calculate its trajectory-only
+predictions:
+
+```bash
+python -m fly_connectome.home_vector.analysis.hdeltag_replay_setup \
+  --training results/cx-sugar-reliable-return-training-seed0-20261113 \
+  --output results/hdeltag-replay-setup
+```
+
+Each of four rotations includes a wait and two traversals of the same
+one-millimeter square in opposite directions. All three histories join the
+same straight continuation after four seconds. The setup checks equality of
+the continuation controls, encoded PFN inputs, and true home vectors.
+`design.json` saves the exact protocols. `trajectory_predictions.csv` saves
+the exact home vector, leaky outward displacement, and delayed travel angles
+every 0.1 seconds during the continuation. The leak times and delays define
+the candidate predictions before any neural activity is inspected.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
