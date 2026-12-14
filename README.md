@@ -1184,6 +1184,32 @@ difference length and perpendicular component from both arms on the same axes.
 `continuation_summary.csv` records the peak in the first second and the
 remaining difference at the end of the continuation.
 
+To vary turning and stopping independently after a 0.5 s common walking
+lead-in, run the frozen turn/stop replay:
+
+```bash
+python -m fly_connectome.home_vector.analysis.hdeltag_turn_stop \
+  --training results/cx-sugar-reliable-return-training-seed0-20261113 \
+  --column-audit results/hdeltag-column-map \
+  --output results/hdeltag-turn-stop
+```
+
+At the branch, the body either holds its heading or turns 45° clockwise,
+and the fly either continues along the same world path or stops translating.
+The run checks that turning preserves the world path within each speed
+condition and that the four arms have identical hΔG activity and decoded
+vectors through the branch sample. `turn_stop_traces.csv` starts at square
+closure. `turn_stop_summary.csv` reports the lead-in peak and the largest
+turning, stopping, and interaction contrasts in the first second after
+the branch, relative to the initial bump difference.
+
+To repeat the same four conditions without slowing at square closure, add
+`--lead-in-speed 1 --reference results/hdeltag-turn-stop` and use a fresh
+output directory. The speed stays at 1 mm/s during the lead-in and in the
+subsequent walk arms. `lead_in_speed_comparison.png` and its companion CSV
+compare the two runs through the 0.5 s lead-in, before either turn/stop
+intervention.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
