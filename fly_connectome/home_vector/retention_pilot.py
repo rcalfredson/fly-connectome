@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 from pathlib import Path
 
 import torch
@@ -19,9 +20,18 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--updates", type=int, required=True)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument(
+        "--pair-weight",
+        type=float,
+        default=1.0,
+        help="Weight of the paired displacement loss in the active arm (default: 1.0)."
+    )
     args = parser.parse_args()
     if args.updates < 1:
         parser.error("--updates must be positive")
+
+    if not math.isfinite(args.pair_weight) or args.pair_weight < 0:
+        parser.error("--pair-weight must be finite and nonnegative")
 
     archive = Path("results/cx-sugar-reliable-return-training-seed0-20261113")
     data = Path("results/cx-sugar-reliable-return-data-20261113")
@@ -35,7 +45,7 @@ def main():
     probe_duration_s = 16.0
     probe_scale_mm = 4.0
     probe_fraction = 0.5
-    pair_weight = 1.0
+    pair_weight = args.pair_weight
     ordinary_batch_size = 2
     seed = 0
 
