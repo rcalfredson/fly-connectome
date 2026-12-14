@@ -52,8 +52,8 @@ def angular_separation(a, b):
     return abs((float(b) - float(a) + 180) % 360 - 180)
 
 
-def replay_family(network, circuit, paths, dt, start, column_indices):
-    samples = [sample_protocol(paths[name], dt) for name in HISTORIES]
+def replay_family(network, circuit, paths, dt, start, column_indices, histories=HISTORIES):
+    samples = [sample_protocol(paths[name], dt) for name in histories]
     controls, targets = map(np.stack, zip(*samples))
     inputs = np.stack([encode(circuit, path) for path in controls]).astype(np.float32)
     np.testing.assert_array_equal(inputs[:, start:], np.broadcast_to(inputs[0, start:], inputs[:, start:].shape))

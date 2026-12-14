@@ -1210,6 +1210,37 @@ subsequent walk arms. `lead_in_speed_comparison.png` and its companion CSV
 compare the two runs through the 0.5 s lead-in, before either turn/stop
 intervention.
 
+To compare squares walked with a turning body against squares walked while
+holding the eventual lead-in heading:
+
+```bash
+python -m fly_connectome.home_vector.analysis.hdeltag_fixed_heading \
+  --training results/cx-sugar-reliable-return-training-seed0-20261113 \
+  --column-audit results/hdeltag-column-map \
+  --output results/hdeltag-fixed-heading
+```
+
+Both conditions follow the same world paths at 1 mm/s and receive identical
+PFN inputs after square closure. The fixed-heading condition changes the
+heading and body-relative motion signals during the square. The traces
+include the final second before closure, and the summary reports both the
+absolute bump difference at closure and its peak in the first half-second.
+
+To vary only the shared travel direction after the fixed-heading squares,
+add `--vary-continuation` and use a fresh output directory. The four
+continuations are forward, rightward, backward, and leftward at 1 mm/s.
+The protocol holds body heading fixed and reuses the same square histories
+for each direction. The run checks that hΔG activity agrees through the
+closure sample. The `continuation_direction_*` outputs compare the bump
+differences and report both body heading and world travel direction.
+
+Use `--shared-final-edge` in a fresh output directory to replay opposite
+loops around adjacent squares. Both flies move forward along the same last
+edge from 3 to 4 s and continue at the same heading and speed past square
+closure. The code checks that their PFN inputs and true home vectors match
+from 3 s onward. The `shared_final_edge_*` outputs mark both the onset of
+shared input and square closure, and report the bump difference across both.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
