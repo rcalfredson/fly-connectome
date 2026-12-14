@@ -27,7 +27,7 @@ def compare(time, difference, leak_times):
     return initial_length, components, predictions
 
 
-def run(replay, output):
+def load_replay(replay):
     manifest = verify_bundle(replay)
     if manifest["kind"] != "home_vector_hdeltag_matched_replay_v1":
         raise ValueError("Require a completed matched-square hDeltaG replay.")
@@ -35,9 +35,14 @@ def run(replay, output):
                   if Path(path).name == "design.json")
     if digest(design) != manifest["settings"]["input_sha256"][str(design)]:
         raise ValueError("Replay design hash differs from the saved run.")
-    leak_times = np.array(json.loads(design.read_text())["leak_times_s"])
     with (replay / "square_pair_comparison.csv").open(newline="") as stream:
         rows = list(csv.DictReader(stream))
+    return manifest, json.loads(design.read_text()), rows
+
+
+def run(replay, output):
+    _, design, rows = load_replay(replay)
+    leak_times = np.array(design["leak_times_s"])
     headings = sorted({int(row["heading_deg"]) for row in rows})
     output, record = begin(output, "home_vector_hdeltag_difference_v1",
                            replay=str(replay), replay_manifest_sha256=digest(replay / "manifest.json"),

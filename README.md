@@ -1166,6 +1166,24 @@ zero. The command writes both components, their magnitude, and comparisons to
 the leak times already specified in the replay design. It uses the saved replay
 and its linked design file.
 
+For the matched-pause control, run the setup command with
+`--continuation pause --output results/hdeltag-replay-pause-setup`. Replay that
+setup with the same checkpoint and column audit, using
+`--output results/hdeltag-replay-pause`. Compare the completed replays offline:
+
+```bash
+python -m fly_connectome.home_vector.analysis.hdeltag_continuations \
+  --straight results/hdeltag-replay-frozen-standard \
+  --pause results/hdeltag-replay-pause \
+  --output results/hdeltag-continuations
+```
+
+The comparison checks that both arms use the same histories, heading, sample
+grid, checkpoint, column order, and initial bump difference. The plot puts the
+difference length and perpendicular component from both arms on the same axes.
+`continuation_summary.csv` records the peak in the first second and the
+remaining difference at the end of the continuation.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

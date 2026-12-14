@@ -15,18 +15,20 @@ END_S = 10.0
 HEADINGS_DEG = (45, 135, 225, 315)
 LEAK_TIMES_S = (2, 5, 10, 15)
 DELAYS_S = (0.5, 1, 2, 4)
+CONTINUATION_SPEEDS = {"straight": 0.25, "pause": 0.0}
 
 
-def protocols(heading):
+def protocols(heading, continuation="straight"):
     """Walk the same square in either direction, or wait at its origin."""
-    continuation = [[SHARED_START_S, heading, 0.25, 0], [END_S, heading, 0, 0]]
-    result = {"wait": [[0, heading, 0, 0]] + continuation}
+    suffix = [[SHARED_START_S, heading, CONTINUATION_SPEEDS[continuation], 0],
+              [END_S, heading, 0, 0]]
+    result = {"wait": [[0, heading, 0, 0]] + suffix}
     for name, turns in (
         ("clockwise", (0, 90, 180, 270)),
         ("counterclockwise", (90, 0, 270, 180)),
     ):
         history = [[time, (heading + turn) % 360, 1, 0] for time, turn in enumerate(turns)]
-        result[name] = history + continuation
+        result[name] = history + suffix
     return result
 
 
@@ -79,7 +81,7 @@ def prediction_rows(heading, paths, circuit, dt):
             }
 
 
-def setup(training, output):
+def setup(training, output, continuation="straight"):
     circuit_path = training / "circuit.json"
     config_path = training / "training_config.json"
     circuit = Circuit(**json.loads(circuit_path.read_text()))
@@ -90,7 +92,7 @@ def setup(training, output):
     if not np.allclose(boundaries, np.round(boundaries), atol=1e-7, rtol=0):
         raise ValueError("Replay timings must fall on the archived simulation grid.")
 
-    families = {heading: protocols(heading) for heading in HEADINGS_DEG}
+    families = {heading: protocols(heading, continuation) for heading in HEADINGS_DEG}
     rows = [row for heading, paths in families.items() for row in prediction_rows(heading, paths, circuit, dt)]
     output.mkdir(parents=True, exist_ok=False)
     write_json(output / "design.json", {
@@ -98,6 +100,7 @@ def setup(training, output):
         "script_sha256": digest(__file__),
         "dt_s": dt,
         "shared_start_s": SHARED_START_S,
+        "continuation": continuation,
         "protocol_fields": ["time_s", "heading_deg", "forward_mm_s", "right_mm_s"],
         "protocols_by_heading_deg": families,
         "leak_times_s": LEAK_TIMES_S,
@@ -116,8 +119,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--training", type=Path, required=True, help="Archive with circuit and simulation step")
     parser.add_argument("--output", type=Path, required=True, help="Fresh output directory")
+    parser.add_argument("--continuation", choices=CONTINUATION_SPEEDS, default="straight")
     args = parser.parse_args()
-    setup(args.training, args.output)
+    setup(args.training, args.output, args.continuation)
 
 
 if __name__ == "__main__":
