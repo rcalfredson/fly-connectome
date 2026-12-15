@@ -137,7 +137,7 @@ def loop_shifts(trial):
 def return_trials(network, circuit, dt, weights):
     """Use the same fixed PFL3 controller and outbound starts for both readouts."""
     estimate = FrozenHomeEstimate(network, circuit, dt)
-    rows, shifts = [], []
+    rows, shifts, traces = [], [], []
     for bearing in GOAL_BEARINGS:
         estimate.state.zero_()
         estimate.advance(bearing + 180, GOAL_DISTANCE_MM / WALK_SPEED)
@@ -147,6 +147,7 @@ def return_trials(network, circuit, dt, weights):
             for error in START_ERRORS:
                 estimate.state = outbound_state.clone()
                 trial = walk_to_goal(bearing, error, home_estimate=estimate)
+                traces.extend(dict(readout=name, **row) for row in trial)
                 condition = dict(readout=name, initial_goal_bearing_deg=bearing, initial_heading_error_deg=error)
                 rows.append(dict(**condition, reached_goal=trial[-1]["reached_goal"],
                                  initial_bearing_error_deg=trial[0]["bearing_error_deg"],
@@ -156,7 +157,7 @@ def return_trials(network, circuit, dt, weights):
                     shifts.append(dict(**condition, start_s=start, middle_s=middle, end_s=end,
                                        shift_x_mm=shift[0], shift_y_mm=shift[1],
                                        shift_southwest_mm=shift @ SOUTHWEST))
-    return rows, shifts
+    return rows, shifts, traces
 
 
 @torch.inference_mode()
@@ -207,9 +208,10 @@ def run(training, anatomy, output):
                             dynamic_ids=circuit.dynamic_ids, dynamic_types=types, intercept=intercept,
                             **weights)
         print("Finished held-out replays. Running paired PFL3 returns.", flush=True)
-        returns, shifts = return_trials(network, circuit, dt, weights)
+        returns, shifts, traces = return_trials(network, circuit, dt, weights)
         csv_rows(output / "return_summary.csv", returns)
         csv_rows(output / "return_loop_shifts.csv", shifts)
+        csv_rows(output / "return_traces.csv", traces)
         finish(output, manifest)
     except Exception as error:
         fail(output, manifest, error)

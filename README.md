@@ -1329,7 +1329,8 @@ It chooses the ridge penalty on a separate set of starting rotations and turn
 rates. `heldout_scores.csv` reports vector and bearing errors on a third set,
 and `heldout_replays.npz` saves the rates, targets and both readouts. The two
 readouts also supply goal bearings to the same PFL3 walker for all 28 original
-starts. `return_summary.csv` reports arrival and closest approach by start.
+starts. `return_summary.csv` reports arrival and closest approach by start,
+and `return_traces.csv` records the original and refitted trajectories.
 `return_loop_shifts.csv` records the displacement between consecutive full-turn
 centers for trials with at least two full turns after 3 s.
 
@@ -1343,12 +1344,13 @@ rate. The intercept and recurrent dynamics stay fixed.
 ```bash
 python -m fly_connectome.home_vector.analysis.capped_readout \
   --training results/cx-sugar-reliable-return-training-seed0-20261113 \
-  --audit results/vdeltae-readout-audit-20261215 \
-  --return-archive results/pfl3-vdeltae-refit-return-plots-20261215 \
+  --audit results/vdeltae-readout-audit \
   --output results/pfl3-capped-readout-audit
 ```
 
-The return archive supplies the original and uncapped vDeltaE control traces.
+The audit bundle supplies the original and uncapped vDeltaE control traces.
+For an older audit that predates saved traces, pass its verified control archive
+with `--return-archive`.
 The capped arms repeat the same 28 starts. The return summary measures arrivals,
 closest approach, and steering at least 1 mm from the goal after the first 0.25 s.
 A reversal requires opposite yaw signs with magnitudes of at least 20°/s.

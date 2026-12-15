@@ -129,12 +129,23 @@ def run(training, audit, archive, output, cap):
         raise ValueError("The cell cap must be positive and finite.")
     torch.set_num_threads(1)
     audit_record = verify_bundle(audit)
-    archive_record = verify_bundle(archive)
+    audit_sha = digest(audit / "manifest.json")
     models, circuit, _, config, selection = load_selected_models(training)
-    if (audit_record["settings"]["checkpoint"] != selection["original"]
-            or archive_record["settings"]["checkpoint"] != selection["original"]
-            or archive_record["settings"]["audit_manifest_sha256"] != digest(audit / "manifest.json")):
-        raise ValueError("Archived controls must use the same checkpoint and original audit.")
+    if audit_record["settings"]["checkpoint"] != selection["original"]:
+        raise ValueError("The audit must use the selected checkpoint.")
+    if archive is None:
+        if "return_traces.csv" not in audit_record["artifacts"]:
+            raise ValueError("This audit predates saved return traces. Supply --return-archive or rerun the audit.")
+        controls = audit
+        controls_sha = audit_sha
+    else:
+        archive_record = verify_bundle(archive)
+        if (archive_record["settings"]["checkpoint"] != selection["original"]
+                or archive_record["settings"]["audit_manifest_sha256"] != audit_sha
+                or "return_traces.csv" not in archive_record["artifacts"]):
+            raise ValueError("Archived controls must include verified traces for the same checkpoint and audit.")
+        controls = archive
+        controls_sha = digest(archive / "manifest.json")
     network = HomeVectorNetwork(circuit)
     network.load_state_dict(models["original"].state_dict())
     network.eval()
@@ -142,9 +153,9 @@ def run(training, audit, archive, output, cap):
     types = np.asarray(circuit.dynamic_types)
     output, manifest = begin(
         output, "home_vector_capped_readout_v1", cap_mm=cap, checkpoint=selection["original"],
-        training=str(training), audit_manifest_sha256=digest(audit / "manifest.json"),
-        return_archive_manifest_sha256=digest(archive / "manifest.json"), audit=str(audit),
-        return_archive=str(archive), design=DESIGNS, analysis_sha256=digest(__file__),
+        training=str(training), audit_manifest_sha256=audit_sha,
+        return_archive_manifest_sha256=controls_sha, audit=str(audit),
+        return_archive=str(controls), design=DESIGNS, analysis_sha256=digest(__file__),
     )
     try:
         _, _, train, train_target, train_original = replay(network, circuit, dt, DESIGNS["fit"])
@@ -184,7 +195,7 @@ def run(training, audit, archive, output, cap):
                                                                  val_target, val_predictions)))
         np.savez_compressed(output / "corrections.npz", peak_fit_rates=peaks, body_ids=circuit.dynamic_ids,
                             **corrections)
-        summaries = [return_summary(key, rows) for key, rows in archived_controls(archive).items()]
+        summaries = [return_summary(key, rows) for key, rows in archived_controls(controls).items()]
         traces = []
         print("Finished capped fits. Running matched closed-loop trials.", flush=True)
         for name, correction in corrections.items():
@@ -211,7 +222,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--training", type=Path, required=True)
     parser.add_argument("--audit", type=Path, required=True)
-    parser.add_argument("--return-archive", type=Path, required=True)
+    parser.add_argument("--return-archive", type=Path, help="Control traces for an audit that predates saved traces")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cap-mm", type=float, default=CAP_MM)
     args = parser.parse_args()
