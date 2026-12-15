@@ -1241,6 +1241,26 @@ closure. The code checks that their PFN inputs and true home vectors match
 from 3 s onward. The `shared_final_edge_*` outputs mark both the onset of
 shared input and square closure, and report the bump difference across both.
 
+To test the complementary case, replay four histories with identical PFN
+input after the first four seconds. Forward and rightward walks should each
+leave a 4 mm home-vector offset relative to waiting, while a closed square
+should leave zero offset.
+
+```bash
+python -m fly_connectome.home_vector.analysis.hdeltag_displacement \
+  --training results/cx-sugar-reliable-return-training-seed0-20261113 \
+  --column-audit results/hdeltag-column-map \
+  --output results/hdeltag-displacement
+```
+
+The script calibrates one rotation or reflection and one amplitude scale
+using the two displacement probes at 0° when shared movement begins. It
+holds this transform fixed across times and test headings. The network and
+its whole-network decoder stay frozen. `displacement_traces.csv` contains
+the exact, hΔG, and whole-network vector differences and errors. The plot
+shows vector RMSE across the four test headings with individual errors in
+faint lines. `calibration.json` records the anchors and fitted transform.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

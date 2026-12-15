@@ -52,13 +52,15 @@ def angular_separation(a, b):
     return abs((float(b) - float(a) + 180) % 360 - 180)
 
 
-def replay_family(network, circuit, paths, dt, start, column_indices, histories=HISTORIES):
+def replay_family(network, circuit, paths, dt, start, column_indices, histories=HISTORIES, *,
+                  require_same_home=True):
     samples = [sample_protocol(paths[name], dt) for name in histories]
     controls, targets = map(np.stack, zip(*samples))
     inputs = np.stack([encode(circuit, path) for path in controls]).astype(np.float32)
     np.testing.assert_array_equal(inputs[:, start:], np.broadcast_to(inputs[0, start:], inputs[:, start:].shape))
-    np.testing.assert_allclose(targets[:, start:], np.broadcast_to(targets[0, start:], targets[:, start:].shape),
-                               rtol=0, atol=1e-10)
+    if require_same_home:
+        np.testing.assert_allclose(targets[:, start:], np.broadcast_to(targets[0, start:], targets[:, start:].shape),
+                                   rtol=0, atol=1e-10)
     with torch.inference_mode():
         decoded, rates = network(torch.from_numpy(inputs), dt)
     hdeltag = rates.numpy()[:, :, column_indices].astype(float)
