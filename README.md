@@ -1303,6 +1303,58 @@ arrival radius, and trial duration match the exact-bearing benchmark.
 `return_summary.csv` records initial yaw, closest approach, and arrival
 for each paired trial. `return_traces.csv` records the bearings and paths.
 
+### vDeltaE contributions to the frozen home-vector readout
+
+```bash
+python -m fly_connectome.home_vector.analysis.vdeltae_readout \
+  --training results/cx-sugar-reliable-return-training-seed0-20261113 \
+  --anatomy results/vdeltae-hdeltag-population-coordinates-20261030 \
+  --output results/vdeltae-readout-audit
+```
+
+Each straight or curved path is replayed at six evenly spaced rotations.
+The true home vectors average to zero across rotations at every replay time.
+`cell_contributions.csv` records each vDeltaE body's rate times its original
+decoder weight vector, averaged across rotations and over 7–16 s. It also
+reports the RMS variation around the rotation mean at matched path times and
+both sets of readout coefficients. The column tokens come from the saved
+MaleCNS annotations. A coefficient vector describes how a cell's rate enters
+the decoder and cannot establish the cell's anatomical angle or preferred heading.
+`population_contributions.csv` shows how the cell types and intercept sum to
+the mean error.
+
+The refit predicts the original decoder's residual from the vDeltaE rates,
+with the intercept, other readout coefficients, and recurrent dynamics fixed.
+It chooses the ridge penalty on a separate set of starting rotations and turn
+rates. `heldout_scores.csv` reports vector and bearing errors on a third set,
+and `heldout_replays.npz` saves the rates, targets and both readouts. The two
+readouts also supply goal bearings to the same PFL3 walker for all 28 original
+starts. `return_summary.csv` reports arrival and closest approach by start.
+`return_loop_shifts.csv` records the displacement between consecutive full-turn
+centers for trials with at least two full turns after 3 s.
+
+The capped comparison fits two more residual readouts from the same checkpoint.
+One can adjust only vDeltaE coefficients and one can adjust every decoded cell.
+Both apply the same 0.5 mm cap to the length of each cell's correction at its
+maximum fit-set rate. If a rate exceeds that maximum during evaluation, only the
+correction uses the clipped rate. The original decoder still receives the actual
+rate. The intercept and recurrent dynamics stay fixed.
+
+```bash
+python -m fly_connectome.home_vector.analysis.capped_readout \
+  --training results/cx-sugar-reliable-return-training-seed0-20261113 \
+  --audit results/vdeltae-readout-audit-20261215 \
+  --return-archive results/pfl3-vdeltae-refit-return-plots-20261215 \
+  --output results/pfl3-capped-readout-audit
+```
+
+The return archive supplies the original and uncapped vDeltaE control traces.
+The capped arms repeat the same 28 starts. The return summary measures arrivals,
+closest approach, and steering at least 1 mm from the goal after the first 0.25 s.
+A reversal requires opposite yaw signs with magnitudes of at least 20°/s.
+The per-cell table records the adjustment, maximum correction, and how often the
+held-out rates exceeded the fit range.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
