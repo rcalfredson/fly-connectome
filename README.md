@@ -1284,6 +1284,25 @@ radius are simulation settings. The radius defines trial termination.
 `walker_traces.csv`, `walker_summary.csv`, and `ideal_steering.png` record
 the closed-loop benchmark.
 
+To compare the same walker with the frozen home-vector decoder supplying
+the goal bearing:
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfl3_decoded_return \
+  --training results/cx-sugar-reliable-return-training-seed0-20261113 \
+  --output results/pfl3-decoded-return
+```
+
+An outbound straight walk from the goal initializes the checkpoint state.
+At return onset the walker is assigned one of the benchmark's starting
+headings. PFL3 receives the simulator heading in both arms and either
+the true goal bearing or the angle of the decoded home vector. In the
+decoded arm, each turn and step updates the PFN inputs at the checkpoint
+timestep before the next steering decision. The walker speed, yaw gain,
+arrival radius, and trial duration match the exact-bearing benchmark.
+`return_summary.csv` records initial yaw, closest approach, and arrival
+for each paired trial. `return_traces.csv` records the bearings and paths.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

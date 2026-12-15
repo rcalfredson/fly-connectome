@@ -51,8 +51,8 @@ def unit_vector(heading_deg):
     return np.array([np.cos(theta), np.sin(theta)])
 
 
-def walk_to_goal(goal_bearing_deg, initial_error_deg, dt=DT_S):
-    """Feed updated geometric heading and bearing to PFL3 on every step."""
+def walk_to_goal(goal_bearing_deg, initial_error_deg, dt=DT_S, *, home_estimate=None):
+    """Feed true heading and the selected goal bearing to PFL3 at every step."""
     goal = GOAL_DISTANCE_MM * unit_vector(goal_bearing_deg)
     position = np.zeros(2)
     heading = wrap_degrees(goal_bearing_deg - initial_error_deg)
@@ -69,13 +69,30 @@ def walk_to_goal(goal_bearing_deg, initial_error_deg, dt=DT_S):
         if reached or step == max_steps:
             rows.append(row)
             break
-        bearing = np.rad2deg(np.arctan2(offset[1], offset[0]))
-        left, right = pfl3_rates(heading, bearing)
-        turn = YAW_GAIN * (right.sum() - left.sum())
-        row.update(goal_bearing_deg=bearing, heading_error_deg=wrap_degrees(bearing - heading),
-                   left_rate_hz=left.sum(), right_rate_hz=right.sum(), yaw_deg_s=turn)
+        true_bearing = np.rad2deg(np.arctan2(offset[1], offset[0]))
+        bearing = true_bearing
+        if home_estimate is not None:
+            vector = home_estimate.vector()
+            bearing = np.rad2deg(np.arctan2(vector[1], vector[0])) if np.linalg.norm(vector) >= 1e-6 else None
+            row.update(true_goal_bearing_deg=true_bearing, decoded_home_x_mm=vector[0],
+                       decoded_home_y_mm=vector[1], bearing_error_deg=(
+                           wrap_degrees(bearing - true_bearing) if bearing is not None else None
+                       ))
+        if bearing is None:
+            left_sum = right_sum = None
+            turn = 0.0
+        else:
+            left, right = pfl3_rates(heading, bearing)
+            left_sum, right_sum = left.sum(), right.sum()
+            turn = YAW_GAIN * (right_sum - left_sum)
+        row.update(goal_bearing_deg=bearing, heading_error_deg=(
+                       wrap_degrees(bearing - heading) if bearing is not None else None
+                   ), left_rate_hz=left_sum, right_rate_hz=right_sum, yaw_deg_s=turn)
         rows.append(row)
-        position += dt * WALK_SPEED * unit_vector(heading + dt * turn / 2)
+        movement_heading = heading + dt * turn / 2
+        position += dt * WALK_SPEED * unit_vector(movement_heading)
+        if home_estimate is not None:
+            home_estimate.advance(movement_heading, dt)
         heading = wrap_degrees(heading + dt * turn)
     return rows
 
