@@ -1261,6 +1261,29 @@ the exact, hΔG, and whole-network vector differences and errors. The plot
 shows vector RMSE across the four test headings with individual errors in
 faint lines. `calibration.json` records the anchors and fitted transform.
 
+### PFL3 steering with exact heading and goal bearing
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfl3_steering \
+  --output results/pfl3-ideal-steering
+```
+
+The heading sweep uses the 12 left and 12 right PFL3 model cells from
+[Mussells Pires et al.](https://doi.org/10.1038/s41586-023-07006-3), with
+the fitted constants and angle convention from their
+[Figure 4 code](https://github.com/MaimonLab/Converting_allo_goal_to_ego_steering/blob/main/analysis/model.py).
+Heading error is goal bearing minus heading, wrapped to a signed angle with
+clockwise positive. Compare the side-specific peaks with the approximate
+±70° peaks reported from calcium imaging in Figure 5d.
+
+In the walker benchmark, the simulator supplies the heading and updates the
+bearing to a fixed goal at each step. The right-minus-left summed rate
+sets yaw through a fixed gain. Walk speed, yaw gain, and the 0.25 mm arrival
+radius are simulation settings. The radius defines trial termination.
+`heading_sweep.csv` and `sweep_summary.json` record the open-loop response.
+`walker_traces.csv`, `walker_summary.csv`, and `ideal_steering.png` record
+the closed-loop benchmark.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
