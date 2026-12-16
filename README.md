@@ -1390,7 +1390,10 @@ the original cells and zero vDeltaF decoder weights. Both sets of coefficients
 are trainable. The existing PFL3 decoded-return command accepts the resulting
 training bundles and evaluates their selected checkpoints.
 
-To test direct PFNd/PFNv input to hDeltaG on the same rotated paths:
+### Direct PFNd and PFNv inputs to hDeltaG
+
+The commands below use the fine-tuned vDeltaF model as the starting checkpoint.
+To test the direct inputs on the rotated paths, run the frozen replay.
 
 ```bash
 python -m fly_connectome.home_vector.analysis.pfn_hdeltag_replay \
@@ -1408,6 +1411,33 @@ activity, and the signed northeast error by starting heading.
 Pass `--gains .001 .003 .01 .03 .1 .3 1` to test fixed fractions of the
 standard coefficient on both projections. Every sweep includes the
 zero-gain checkpoint comparison.
+
+To train with the direct inputs, prepare a second bundle from the vDeltaF
+training data. It copies the task and trajectories and adds the census edges.
+Use the same selected checkpoint and training settings for both arms.
+
+```bash
+base=results/cx-home-vector-vdeltaf-data-20261215
+parent=results/vdeltaf-pilot-expanded-u500
+expanded=results/cx-home-vector-vdeltaf-pfn-hdeltag-data
+
+python -m fly_connectome.home_vector prepare-pfn-hdeltag "$base" \
+  --census results/cx-additional-input-census-20261111 --output "$expanded"
+
+python -m fly_connectome.home_vector train "$base" \
+  --initialize-from-selected "$parent" --device cpu --threads 1 \
+  --seed 0 --updates 500 --batch-size 8 --validate-every 50 \
+  --output results/pfn-hdeltag-train-control-u500
+
+python -m fly_connectome.home_vector train "$expanded" \
+  --initialize-from-selected "$parent" --device cpu --threads 1 \
+  --seed 0 --updates 500 --batch-size 8 --validate-every 50 \
+  --output results/pfn-hdeltag-train-direct-u500
+```
+
+Both runs start a fresh optimizer and copy the trained weights from the
+selected checkpoint. The new edge coefficients in the expanded arm start at
+zero and participate in training under the existing objective.
 
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains

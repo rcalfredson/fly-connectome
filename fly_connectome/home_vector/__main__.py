@@ -99,6 +99,11 @@ def load(source):
             json.loads((source / "task.json").read_text()))
 
 
+def prepare_pfn_hdeltag(args):
+    from .pfn_hdeltag import prepare
+    return prepare(args.source, args.census, args.output)
+
+
 def metrics(predictions, targets):
     errors = np.concatenate([p - y for p, y in zip(predictions, targets)])
     truth = np.concatenate(targets)
@@ -278,11 +283,19 @@ def train(args):
     rng = np.random.default_rng(args.seed)
     network = HomeVectorNetwork(circuit, args.seed, recurrence=not args.no_recurrence).to(args.device)
     initialization = {}
-    if getattr(args, "initialize_from_original", None):
+    original = getattr(args, "initialize_from_original", None)
+    selected = getattr(args, "initialize_from_selected", None)
+    if original and selected:
+        raise ValueError("Choose one initialization checkpoint.")
+    if original or selected:
         if getattr(args, "resume", None) or args.rewire_seed is not None or args.no_recurrence:
-            raise ValueError("Original checkpoint initialization requires a fresh, anatomical recurrent run.")
+            raise ValueError("Checkpoint initialization requires a fresh, anatomical recurrent run.")
+    if original:
         from .vdeltaf import initialize_from_original
-        initialization = initialize_from_original(network, circuit, args.initialize_from_original, task["dt_s"])
+        initialization = initialize_from_original(network, circuit, original, task["dt_s"])
+    if selected:
+        from .pfn_hdeltag import initialize_from_selected
+        initialization = initialize_from_selected(network, circuit, args.source, selected, task["dt_s"])
     if compile_block:
         network.compile_recurrence(compile_block)
     optimizer = torch.optim.Adam(network.parameters(), lr=.001)
@@ -454,6 +467,11 @@ def main(argv=None):
         prep.add_argument(f"--{split}", type=int, default=count)
     prep.add_argument("--output", required=True)
     prep.set_defaults(action=prepare)
+    pfn = sub.add_parser("prepare-pfn-hdeltag", help="Append verified direct PFN inputs to hDeltaG")
+    pfn.add_argument("source", help="Prepared home-vector bundle")
+    pfn.add_argument("--census", required=True, help="Verified incoming-contact census")
+    pfn.add_argument("--output", required=True)
+    pfn.set_defaults(action=prepare_pfn_hdeltag)
     ridge = sub.add_parser("baselines")
     ridge.add_argument("source")
     ridge.add_argument("--output", required=True)
@@ -464,9 +482,12 @@ def main(argv=None):
     fit.add_argument("--seed", type=int, default=0)
     fit.add_argument("--rewire-seed", type=int)
     fit.add_argument("--no-recurrence", action="store_true")
-    fit.add_argument("--resume", help="Continue a verified complete training bundle from last.pt into a fresh output")
-    fit.add_argument("--initialize-from-original",
-                     help="Start a fresh optimizer from the selected original checkpoint of a paired sugar run")
+    start = fit.add_mutually_exclusive_group()
+    start.add_argument("--resume", help="Continue a verified complete training bundle from last.pt into a fresh output")
+    start.add_argument("--initialize-from-original",
+                       help="Start a fresh optimizer from the selected original checkpoint of a paired sugar run")
+    start.add_argument("--initialize-from-selected",
+                       help="Start a fresh optimizer from best.pt, optionally adding zeroed PFN edges to hDeltaG")
     fit.add_argument("--updates", type=int, default=2000,
                      help="Optimizer updates to run now (additional updates when resuming)")
     fit.add_argument("--batch-size", type=int, default=8)

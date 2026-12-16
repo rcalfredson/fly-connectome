@@ -8,52 +8,15 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 import torch
 
 from ..__main__ import begin, fail, finish
-from ..data import Circuit, digest, verify_bundle
-from ..hdeltac import PAIR, contact_matrix
+from ..data import digest, verify_bundle
 from ..model import HomeVectorNetwork
+from ..pfn_hdeltag import TARGET, add_projections, verify_census
 from .pfl3_decoded_return import load_return_network
 from .reliable_evaluation import csv_rows
 from .vdeltae_readout import DESIGNS, END_S, LATE_S, SOUTHWEST, replay, score_rows
-
-
-PFN_TYPES = ("PFNd", "PFNv")
-TARGET = "hDeltaG"
-
-
-def add_projections(circuit, census):
-    inputs = dict(zip(circuit.input_ids, circuit.input_types, strict=True))
-    target_ids = [body for body, kind in zip(circuit.dynamic_ids, circuit.dynamic_types, strict=True)
-                  if kind == TARGET]
-    if not target_ids:
-        raise ValueError("The circuit must include hDeltaG.")
-    targets = pd.read_csv(census / "targets.csv")
-    audited = targets.loc[targets.type.eq(TARGET), "bodyId"]
-    if audited.duplicated().any() or set(audited) != set(target_ids):
-        raise ValueError("Census hDeltaG IDs differ from the circuit.")
-    census_rows = pd.read_csv(census / "incoming_connections.csv")
-    rows = census_rows.loc[census_rows.bodyId_post.isin(target_ids)
-                          & census_rows.bodyId_pre.isin(inputs)]
-    if not rows.type.eq(rows.bodyId_pre.map(inputs)).all():
-        raise ValueError("Census PFN types differ from the circuit.")
-    pre_index = {body: i for i, body in enumerate(circuit.input_ids)}
-    post_index = {body: i for i, body in enumerate(circuit.dynamic_ids)}
-    edges = []
-    for source in PFN_TYPES:
-        selected = rows.loc[rows.type.eq(source), [*PAIR, "weight"]].sort_values(PAIR)
-        source_ids = [body for body, kind in inputs.items() if kind == source]
-        matrix = contact_matrix(selected, source_ids, target_ids)
-        denominator = float(matrix.to_numpy().sum() / len(target_ids))
-        if denominator <= 0:
-            raise ValueError(f"No direct {source} contacts to hDeltaG in the verified census.")
-        edges.extend(dict(pre=pre_index[edge.bodyId_pre], post=post_index[edge.bodyId_post],
-                          contacts=int(edge.weight), denominator=denominator,
-                          source_type=source, target_type=TARGET)
-                     for edge in selected.itertuples(index=False))
-    return Circuit(**dict(circuit.as_dict(), edges=[*circuit.edges, *edges])), edges
 
 
 def expand_checkpoint(network, circuit):
@@ -129,15 +92,11 @@ def run(training, census, output, gains=(1.,)):
     if training_manifest["kind"] != "home_vector_training_v1":
         raise ValueError("Use a completed home-vector training run.")
     prepared = Path(training_manifest["settings"]["source"])
-    prepared_manifest = verify_bundle(prepared)
+    verify_bundle(prepared)
     if digest(prepared / "manifest.json") != training_manifest["settings"]["source_manifest_sha256"]:
         raise ValueError("The prepared manifest differs from the training source.")
-    census_manifest = verify_bundle(census)
-    if not {"targets.csv", "incoming_connections.csv"} <= census_manifest["artifacts"].keys():
-        raise ValueError("Require verified census targets and incoming contacts.")
     provenance = json.loads((prepared / "sources.json").read_text())
-    if provenance["snapshot"] != census_manifest["snapshot"]:
-        raise ValueError("The census and training source must use the same MaleCNS snapshot.")
+    verify_census(census, provenance["snapshot"])
     network, circuit, dt, checkpoint = load_return_network(training)
     network.eval()
     if circuit.as_dict() != json.loads((prepared / "circuit.json").read_text()):
