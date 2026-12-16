@@ -1,4 +1,4 @@
-"""Extract vDeltaG contacts and prepare a matched extension of the vDeltaF circuit."""
+"""Extract vDeltaG contacts and prepare verified home-vector population extensions."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from .data import Circuit, digest, verify_bundle, write_json
 from .vdeltaf import extend, main
 
 
-def prepare(source, anatomy, output):
+def prepare(source, anatomy, output, population="vDeltaG"):
     from .__main__ import begin, fail, finish
 
     source, anatomy, output = (Path(path).resolve() for path in (source, anatomy, output))
@@ -22,7 +22,7 @@ def prepare(source, anatomy, output):
         raise ValueError("Require a prepared home-vector bundle.")
     base = Circuit(**json.loads((source / "circuit.json").read_text()))
     provenance = json.loads((source / "sources.json").read_text())
-    circuit, provenance = extend(base, provenance, anatomy, population="vDeltaG")
+    circuit, provenance = extend(base, provenance, anatomy, population=population)
     output, record = begin(
         output, "home_vector_prepared_v1", **dict(
             manifest["settings"], source=str(source), source_manifest_sha256=source_sha,
@@ -38,7 +38,7 @@ def prepare(source, anatomy, output):
         write_json(output / "sources.json", provenance)
         verify_bundle(anatomy)
         if digest(anatomy / "manifest.json") != anatomy_sha:
-            raise ValueError("The vDeltaG anatomy changed during preparation.")
+            raise ValueError(f"The {population} anatomy changed during preparation.")
         finish(output, record)
     except Exception as error:
         fail(output, record, error)

@@ -8,6 +8,7 @@ import pandas as pd
 
 from .data import Circuit, digest, verify_bundle, write_json
 from .hdeltac import PAIR, contact_matrix
+from .vdeltaf import EXTENSION_SIZES
 
 
 PFN_TYPES = ("PFNd", "PFNv")
@@ -111,7 +112,7 @@ def prepare(source, census, output):
 
 
 def initialize_from_selected(network, circuit, prepared, training, dt):
-    """Start from a selected checkpoint with optional vDeltaG and direct PFN input."""
+    """Warm-start an unchanged circuit or an approved append-only extension."""
     import torch
 
     training = Path(training).resolve()
@@ -138,21 +139,25 @@ def initialize_from_selected(network, circuit, prepared, training, dt):
     if prefix != base:
         raise ValueError("The prepared arm must preserve all original neurons, inputs, and edges.")
     new_types = circuit.dynamic_types[old_size:]
-    if new_types and (new_types != ["vDeltaG"] * 18
-                      or "vDeltaG" in base_circuit.population_types
-                      or circuit.population_types != (*base_circuit.population_types, "vDeltaG")):
-        raise ValueError("Only the full vDeltaG population may be appended.")
+    if new_types:
+        population = new_types[0]
+        if (population not in ("vDeltaG", "vDeltaD")
+                or new_types != [population] * EXTENSION_SIZES[population]
+                or population in base_circuit.population_types
+                or circuit.population_types != (*base_circuit.population_types, population)
+                or (population == "vDeltaD" and "vDeltaG" not in base_circuit.population_types)):
+            raise ValueError("Require a full vDeltaG extension or a full vDeltaD extension of a vDeltaG circuit.")
     new_edges = circuit.edges[shared:]
     input_count = len(circuit.input_ids)
     zeroed = []
     for index, edge in enumerate(new_edges, shared):
         if edge["post"] >= old_size:
             continue
-        from_vdeltag = edge["pre"] >= input_count + old_size
+        from_added_population = edge["pre"] >= input_count + old_size
         direct_pfn = (edge["pre"] < input_count and circuit.input_types[edge["pre"]] in PFN_TYPES
                       and circuit.dynamic_types[edge["post"]] == TARGET)
-        if not (from_vdeltag or direct_pfn):
-            raise ValueError("Only vDeltaG and direct PFN input to hDeltaG may add connections.")
+        if not (from_added_population or direct_pfn):
+            raise ValueError("Added connections must touch the new population or be direct PFN input to hDeltaG.")
         zeroed.append(index)
     config = json.loads((training / "training_config.json").read_text())
     if config["dt_s"] != dt:

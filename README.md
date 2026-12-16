@@ -1536,6 +1536,26 @@ reciprocal pair contributes one directed entry in each direction. The circuit
 boundary includes the clamped PFNd/PFNv inputs and dynamic cells in the prepared
 circuit, plus the measured connections touching the 21 vDeltaD cells.
 
+### Train the circuit with vDeltaD
+
+`prepare-vdeltad` appends the audited population and copies the parent circuit's
+training tasks. Pass the resulting bundle to `train` to enable vDeltaD. For a
+matched control, train the original vDeltaG bundle from the same selected
+checkpoint with the same seed and training settings.
+
+```bash
+python -m fly_connectome.home_vector prepare-vdeltad \
+  results/cx-home-vector-vdeltag-data-20261216 \
+  --anatomy results/cx-home-vector-vdeltad-anatomy \
+  --output results/cx-home-vector-vdeltad-data
+```
+
+With `--initialize-from-selected` pointing to a checkpoint from the parent
+circuit, inputs to vDeltaD and connections within it use the standard
+initialization. Its outputs to existing neurons and its decoder columns start
+at zero. All coefficients can change during fine-tuning. The audited base
+keeps the optional direct PFNd/PFNv inputs to hDeltaG off in both arms.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

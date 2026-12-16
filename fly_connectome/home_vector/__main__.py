@@ -104,9 +104,9 @@ def prepare_pfn_hdeltag(args):
     return prepare(args.source, args.census, args.output)
 
 
-def prepare_vdeltag(args):
+def prepare_population(args):
     from .vdeltag import prepare
-    return prepare(args.source, args.anatomy, args.output)
+    return prepare(args.source, args.anatomy, args.output, args.population)
 
 
 def metrics(predictions, targets):
@@ -484,11 +484,13 @@ def main(argv=None):
     pfn.add_argument("--census", required=True, help="Verified incoming-contact census")
     pfn.add_argument("--output", required=True)
     pfn.set_defaults(action=prepare_pfn_hdeltag)
-    vdeltag = sub.add_parser("prepare-vdeltag", help="Append verified vDeltaG neurons and connections")
-    vdeltag.add_argument("source", help="Prepared vDeltaF home-vector bundle")
-    vdeltag.add_argument("--anatomy", required=True, help="Verified vDeltaG anatomy bundle")
-    vdeltag.add_argument("--output", required=True)
-    vdeltag.set_defaults(action=prepare_vdeltag)
+    for population, parent in (("vDeltaG", "vDeltaF"), ("vDeltaD", "vDeltaG")):
+        extension = sub.add_parser(f"prepare-{population.lower()}",
+                                   help=f"Append verified {population} neurons and connections")
+        extension.add_argument("source", help=f"Prepared {parent} home-vector bundle")
+        extension.add_argument("--anatomy", required=True, help=f"Verified {population} anatomy bundle")
+        extension.add_argument("--output", required=True)
+        extension.set_defaults(action=prepare_population, population=population)
     ridge = sub.add_parser("baselines")
     ridge.add_argument("source")
     ridge.add_argument("--output", required=True)
@@ -504,7 +506,7 @@ def main(argv=None):
     start.add_argument("--initialize-from-original",
                        help="Start a fresh optimizer from the selected original checkpoint of a paired sugar run")
     start.add_argument("--initialize-from-selected",
-                       help="Start a fresh optimizer from best.pt with optional vDeltaG and direct PFN input")
+                       help="Start a fresh optimizer from best.pt with an optional circuit extension")
     fit.add_argument("--updates", type=int, default=2000,
                      help="Optimizer updates to run now (additional updates when resuming)")
     fit.add_argument("--batch-size", type=int, default=8)
