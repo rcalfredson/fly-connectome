@@ -1468,6 +1468,14 @@ to the existing cells and its decoder weights start at zero. In the direct-PFN
 arm, the new PFN-to-hDeltaG weights also start at zero. All these weights are
 trainable.
 
+To repeat the comparison with a new seed and retain nearby checkpoints, use
+`--seed 1 --save-checkpoints 400 425 450 475 500` in both training commands.
+The save schedule uses total optimizer updates, including when resuming.
+Validation and best-checkpoint selection still use `--validate-every`.
+Pass `--checkpoint-update 425` to
+`python -m fly_connectome.home_vector.analysis.pfl3_decoded_return` to evaluate
+the saved state at update 425.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

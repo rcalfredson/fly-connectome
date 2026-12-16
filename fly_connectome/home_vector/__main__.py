@@ -254,11 +254,14 @@ def train(args):
     from .training_batches import backward_grouped
     from .loss_balance import example_weights, loss_plan, trajectory_group, validation_scores
     from .vector_change import change_plan, require_windows
-    from .resume import checkpoint as training_checkpoint, load_resume, restore_rng
+    from .resume import checkpoint as training_checkpoint, load_resume, restore_rng, scheduled_checkpoint_name
 
     batching = getattr(args, "batching", "padded")
     length_ratio = getattr(args, "length_ratio", 2.)
     compile_block = getattr(args, "compile_block", 0)
+    save_checkpoints = sorted(set(getattr(args, "save_checkpoints", ()) or ()))
+    if any(type(update) is not int or update < 1 for update in save_checkpoints):
+        raise ValueError("Checkpoint save updates must be positive integers.")
     if not isinstance(compile_block, int) or isinstance(compile_block, bool) or compile_block < 0:
         raise ValueError("Require a nonnegative integer compile block size (0 means eager).")
     if batching not in ("padded", "length-groups") or not np.isfinite(length_ratio) or length_ratio < 1:
@@ -321,6 +324,7 @@ def train(args):
         device=args.device, threads=args.threads, benchmark=args.benchmark,
         batching=batching, length_ratio=length_ratio, compile_block=compile_block, loss_mode=loss_mode,
         change_weight=change["weight"], change_window_s=change["window_s"],
+        save_checkpoints=save_checkpoints,
         **(resume["metadata"] if resume else {}), **initialization)
     record.update(torch=torch.__version__, parameter_count=sum(p.numel() for p in network.parameters()))
     write_json(output / "manifest.json", record)
@@ -392,6 +396,9 @@ def train(args):
                 if row["validation_selection_score"] < best:
                     best = row["validation_selection_score"]
                     torch.save(training_checkpoint(network, optimizer, completed, rng), output / "best.pt")
+            if completed in save_checkpoints:
+                torch.save(training_checkpoint(network, optimizer, completed, rng),
+                           output / scheduled_checkpoint_name(completed))
             history.append(row)
             # Flush progress for interrupted runs as well as successful ones.
             write_json(output / "history.json", history)
@@ -503,6 +510,8 @@ def main(argv=None):
     fit.add_argument("--batch-size", type=int, default=8)
     fit.add_argument("--max-seconds", type=float, default=7200)
     fit.add_argument("--validate-every", type=int, default=50)
+    fit.add_argument("--save-checkpoints", type=int, nargs="+",
+                     help="Also save states at these total update counts, independently of validation.")
     fit.add_argument("--threads", type=int, default=1)
     fit.add_argument("--compile-block", type=int, default=0,
                      help="Compile recurrent blocks of this many steps; 0 keeps eager training. Evaluation stays eager.")

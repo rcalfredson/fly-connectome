@@ -13,6 +13,7 @@ import torch
 from ..__main__ import begin, fail, finish
 from ..data import Circuit, digest, encode, verify_bundle
 from ..model import HomeVectorNetwork, recurrent_block
+from ..resume import scheduled_checkpoint_name
 from .pfl3_steering import (
     ARRIVAL_RADIUS_MM, DT_S, GOAL_BEARINGS, GOAL_DISTANCE_MM, START_ERRORS,
     TIME_LIMIT_S, WALK_SPEED, YAW_GAIN, unit_vector, walk_to_goal,
@@ -74,19 +75,29 @@ def plot_returns(output, bearing, examples):
     plt.close(fig)
 
 
-def load_return_network(training):
+def load_return_network(training, checkpoint_update=None):
+    training = Path(training)
     manifest = verify_bundle(training)
     if manifest["kind"] == "home_vector_training_v1":
-        if manifest["settings"]["benchmark"] or "best.pt" not in manifest["artifacts"]:
+        if manifest["settings"]["benchmark"]:
             raise ValueError("Require a selected checkpoint from home-vector training.")
+        if checkpoint_update is not None and checkpoint_update < 1:
+            raise ValueError("Checkpoint update must be positive.")
+        name = "best.pt" if checkpoint_update is None else scheduled_checkpoint_name(checkpoint_update)
+        if name not in manifest["artifacts"]:
+            raise ValueError(f"Training bundle does not contain a verified {name}.")
         circuit = Circuit(**json.loads((training / "circuit.json").read_text()))
         config = json.loads((training / "training_config.json").read_text())
-        path = training / "best.pt"
+        path = training / name
         checkpoint = torch.load(path, weights_only=False, map_location="cpu")
+        if checkpoint_update is not None and checkpoint["update"] != checkpoint_update:
+            raise ValueError("The saved checkpoint update differs from the requested update.")
         selection = dict(update=checkpoint["update"], checkpoint_sha256=digest(path))
         network = HomeVectorNetwork(circuit, recurrence=manifest["settings"]["recurrence"])
         network.load_state_dict(checkpoint["model"])
         return network, circuit, config["dt_s"], selection
+    if checkpoint_update is not None:
+        raise ValueError("Saved update selection requires a home-vector training bundle.")
     models, circuit, _, config, selection = load_selected_models(training)
     network = HomeVectorNetwork(circuit)
     network.load_state_dict(models["original"].state_dict())
@@ -94,8 +105,8 @@ def load_return_network(training):
 
 
 @torch.inference_mode()
-def run(training, output):
-    network, circuit, dt, selection = load_return_network(Path(training))
+def run(training, output, checkpoint_update=None):
+    network, circuit, dt, selection = load_return_network(training, checkpoint_update)
     network.eval()
     torch.set_num_threads(1)
     estimate = FrozenHomeEstimate(network, circuit, dt)
@@ -151,9 +162,10 @@ def run(training, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--training", type=Path, required=True)
+    parser.add_argument("--checkpoint-update", type=int, help="Evaluate a numbered checkpoint saved during training.")
     parser.add_argument("--output", type=Path, required=True, help="Fresh output directory")
     args = parser.parse_args()
-    run(args.training, args.output)
+    run(args.training, args.output, args.checkpoint_update)
 
 
 if __name__ == "__main__":

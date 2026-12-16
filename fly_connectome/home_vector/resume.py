@@ -8,6 +8,10 @@ import numpy as np
 from .data import digest, verify_bundle
 
 
+def scheduled_checkpoint_name(update):
+    return f"checkpoint-update-{update:06d}.pt"
+
+
 def checkpoint(network, optimizer, update, rng):
     import torch
     state = dict(model=network.state_dict(), optimizer=optimizer.state_dict(), update=update,
