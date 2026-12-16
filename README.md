@@ -1498,6 +1498,44 @@ assignments for 56 of 58 cells. It measures amplitude transfer with the
 existing compass phase convention. PFNa phase inversion, temporal responses,
 and a PFNp_c body-level projection are outside this calculation.
 
+### Compare vDeltaD/E/F/G projections to hDeltaG
+
+```bash
+python -m fly_connectome.vdelta_hdeltag_projection_audit \
+  --census results/cx-additional-input-census-20261111 \
+  --column-map results/hdeltag-column-map \
+  --output results/vdelta-hdeltag-projection-audit
+```
+
+The audit queries the MaleCNS snapshot and checks that the standard-confidence
+contacts reproduce the census weights for every body pair. It summarizes
+contacts by the receiving cell's dendritic column and by the compartment of
+the receiving synapse. The source instance tokens are recorded separately
+from the nearest hDeltaG landmark to each source's layer-6 axonal output
+center. The latter is a distance-based description of output position.
+
+To compare inputs, outputs, and recurrence within the home-vector circuit,
+extract vDeltaD connections against the prepared vDeltaG circuit, then run the
+comparison offline:
+
+```bash
+python -m fly_connectome.home_vector.vdeltad \
+  --source results/cx-home-vector-vdeltag-data-20261216 \
+  --outgoing-census results/cx-additional-input-census-20261111 \
+  --output results/cx-home-vector-vdeltad-anatomy
+
+python -m fly_connectome.home_vector.vdelta_circuit_audit \
+  --source results/cx-home-vector-vdeltag-data-20261216 \
+  --anatomy results/cx-home-vector-vdeltad-anatomy \
+  --output results/vdelta-circuit-connectivity-audit
+```
+
+The comparison reports raw contact counts, shares within the circuit boundary,
+and counts of directed body pairs with a reverse edge. A within-population
+reciprocal pair contributes one directed entry in each direction. The circuit
+boundary includes the clamped PFNd/PFNv inputs and dynamic cells in the prepared
+circuit, plus the measured connections touching the 21 vDeltaD cells.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

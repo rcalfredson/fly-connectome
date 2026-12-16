@@ -14,6 +14,7 @@ from .hdeltac import PAIR, contact_matrix
 
 BASE_TYPES = (*TYPES, "hDeltaC")
 POPULATION = "vDeltaF"
+EXTENSION_SIZES = {"vDeltaF": 18, "vDeltaG": 18, "vDeltaD": 21}
 CONTACT_COLUMNS = [*PAIR, "weight"]
 
 
@@ -22,6 +23,8 @@ def check_base(base, population=POPULATION):
         types, size, edges = BASE_TYPES, 65, 1626
     elif population == "vDeltaG":
         types, size, edges = (*BASE_TYPES, POPULATION), 83, 2086
+    elif population == "vDeltaD":
+        types, size, edges = (*BASE_TYPES, POPULATION, "vDeltaG"), 101, 2372
     else:
         raise ValueError(f"Unsupported population extension: {population}.")
     if (base.population_types, len(base.input_ids), len(base.dynamic_ids), len(base.edges)) != (types, 60, size, edges):
@@ -30,10 +33,11 @@ def check_base(base, population=POPULATION):
 
 def population_ids(base, neurons, population):
     ids = sorted(neurons.bodyId.tolist())
-    if (len(ids) != 18 or len(set(ids)) != 18 or min(ids) <= 0
+    size = EXTENSION_SIZES[population]
+    if (len(ids) != size or len(set(ids)) != size or min(ids) <= 0
             or any(int(i) != i for i in ids) or not neurons.type.eq(population).all()
             or set(ids) & set(base.input_ids + base.dynamic_ids)):
-        raise ValueError(f"Require the full population of 18 distinct {population} body IDs.")
+        raise ValueError(f"Require the full population of {size} distinct {population} body IDs.")
     return [int(i) for i in ids]
 
 
@@ -57,13 +61,13 @@ def projection_rows(base, ids, incoming, outgoing, population):
                        positive_pairs=len(selected)), selected
 
 
-def extend(base, provenance, anatomy, population=POPULATION):
-    """Verify the source bundle and append measured edges using the original normalization."""
+def load_anatomy(base, snapshot, anatomy, population):
+    """Read a snapshot-matched population and verify its measured projections."""
     anatomy = Path(anatomy)
     check_base(base, population)
     manifest_sha = digest(anatomy / "manifest.json")
     manifest = verify_bundle(anatomy)
-    if manifest["kind"] != f"home_vector_{population.lower()}_anatomy_v1" or manifest["snapshot"] != list(provenance["snapshot"]):
+    if manifest["kind"] != f"home_vector_{population.lower()}_anatomy_v1" or manifest["snapshot"] != list(snapshot):
         raise ValueError(f"Require {population} anatomy from the base circuit's dataset snapshot.")
     required = {"base_circuit.json", "neurons.csv", "incoming_connections.csv", "outgoing_connections.csv"}
     if not required <= manifest["artifacts"].keys():
@@ -77,7 +81,16 @@ def extend(base, provenance, anatomy, population=POPULATION):
     projections = list(projection_rows(base, ids, incoming, outgoing, population))
     if [row for row, _ in projections] != manifest["summary"]:
         raise ValueError("Projection summaries disagree with the saved contacts.")
+    verify_bundle(anatomy)
+    if digest(anatomy / "manifest.json") != manifest_sha:
+        raise ValueError(f"{population} anatomy changed during reading.")
+    return ids, projections, manifest, manifest_sha
 
+
+def extend(base, provenance, anatomy, population=POPULATION):
+    """Verify the source bundle and append measured edges using the original normalization."""
+    anatomy = Path(anatomy)
+    ids, projections, manifest, manifest_sha = load_anatomy(base, provenance["snapshot"], anatomy, population)
     result = copy.deepcopy(base.as_dict())
     result["dynamic_ids"].extend(ids)
     result["dynamic_types"].extend([population] * len(ids))
@@ -95,9 +108,6 @@ def extend(base, provenance, anatomy, population=POPULATION):
         provenance["projections"].append(dict(row, denominator=denominator,
                                                 source_file=str((anatomy / source_file).resolve())))
 
-    verify_bundle(anatomy)
-    if digest(anatomy / "manifest.json") != manifest_sha:
-        raise ValueError(f"{population} anatomy changed during assembly.")
     provenance["source_sha256"].update({
         str((anatomy / name).resolve()): value for name, value in manifest["artifacts"].items()
     })

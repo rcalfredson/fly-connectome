@@ -43,6 +43,11 @@ def contact_query(bodies):
     bodies = select_spatial_population(bodies)
     pre = sorted(int(v) for v in bodies.loc[bodies.type.eq("vDeltaE"), "bodyId"])
     post = sorted(int(v) for v in bodies.loc[bodies.type.eq("hDeltaG"), "bodyId"])
+    return directed_contact_query(pre, post)
+
+
+def directed_contact_query(pre, post):
+    pre, post = sorted(map(int, pre)), sorted(map(int, post))
     fields = []
     for side, variable in [("pre", "a"), ("post", "b")]:
         for field in SITE_FIELDS:
