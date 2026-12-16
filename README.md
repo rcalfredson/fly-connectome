@@ -1357,6 +1357,38 @@ A reversal requires opposite yaw signs with magnitudes of at least 20°/s.
 The per-cell table records the adjustment, maximum correction, and how often the
 held-out rates exceeded the fit range.
 
+### Adding vDeltaF to the home-vector circuit
+
+Use the prepared hDeltaC circuit and its saved incoming census to extract the
+18 vDeltaF cells, their modeled inputs, their internal connections, and their
+outputs to the original dynamic cells. The extractor checks the live MaleCNS
+snapshot and compares the vDeltaF outputs with the saved census.
+
+```bash
+python -m fly_connectome.home_vector.vdeltaf \
+  --source results/cx-home-vector-hdeltac-long-data-20261104 \
+  --outgoing-census results/cx-additional-input-census-20261111 \
+  --output results/vdeltaf-anatomy
+
+python -m fly_connectome.home_vector prepare \
+  --hdeltac results/cx-home-vector-hdeltac-anatomy-20261101 \
+  --output results/vdeltaf-control-data
+
+python -m fly_connectome.home_vector prepare \
+  --hdeltac results/cx-home-vector-hdeltac-anatomy-20261101 \
+  --vdeltaf results/vdeltaf-anatomy \
+  --output results/vdeltaf-expanded-data
+```
+
+Use the same preparation seed and split sizes for both circuits. Pass
+`--initialize-from-original results/cx-sugar-reliable-return-training-seed0-20261113`
+to `python -m fly_connectome.home_vector train` for both arms and match the
+training seed, update count, and other training settings. The option copies the
+shared parameters from the selected original checkpoint and starts a fresh
+optimizer. The expanded arm starts with zero coefficients from vDeltaF into
+the original cells and zero vDeltaF decoder weights. Both sets of coefficients
+are trainable.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

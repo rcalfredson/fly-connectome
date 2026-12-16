@@ -40,6 +40,11 @@ def finish(output, record):
         verify_bundle(parent)
         if digest(parent / "manifest.json") != settings["resume_manifest_sha256"]:
             raise ValueError("Resume parent changed during experiment.")
+    if "initialization_source" in settings:
+        parent = Path(settings["initialization_source"])
+        verify_bundle(parent)
+        if digest(parent / "manifest.json") != settings["initialization_manifest_sha256"]:
+            raise ValueError("Initialization source changed during experiment.")
     record.update(status="complete", finished_at_utc=datetime.now(timezone.utc).isoformat(),
                   artifacts={p.name: digest(p) for p in output.iterdir()
                              if p.is_file() and p.name != "manifest.json"})
@@ -55,10 +60,11 @@ def prepare(args):
     if not np.isfinite(args.dt) or not 0 < args.dt <= .0025:
         raise ValueError("Use a preparation timestep in (0, 0.0025] seconds.")
     circuit, provenance = assemble(args.movement, args.census, args.inputs,
-                                   hdeltac=getattr(args, "hdeltac", None))
+                                   hdeltac=getattr(args, "hdeltac", None),
+                                   vdeltaf=getattr(args, "vdeltaf", None))
     groups = datasets(args.seed, dict(train=args.train, validation=args.validation, test=args.test))
     output, record = begin(args.output, "home_vector_prepared_v1", seed=args.seed, dt_s=args.dt,
-                           circuit_variant="hdeltac" if getattr(args, "hdeltac", None) else "core")
+                           circuit_variant=provenance.get("circuit_variant", "core"))
     try:
         write_json(output / "circuit.json", circuit.as_dict())
         write_json(output / "trajectories.json", groups)
@@ -271,6 +277,12 @@ def train(args):
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     network = HomeVectorNetwork(circuit, args.seed, recurrence=not args.no_recurrence).to(args.device)
+    initialization = {}
+    if getattr(args, "initialize_from_original", None):
+        if getattr(args, "resume", None) or args.rewire_seed is not None or args.no_recurrence:
+            raise ValueError("Original checkpoint initialization requires a fresh, anatomical recurrent run.")
+        from .vdeltaf import initialize_from_original
+        initialization = initialize_from_original(network, circuit, args.initialize_from_original, task["dt_s"])
     if compile_block:
         network.compile_recurrence(compile_block)
     optimizer = torch.optim.Adam(network.parameters(), lr=.001)
@@ -291,7 +303,7 @@ def train(args):
         device=args.device, threads=args.threads, benchmark=args.benchmark,
         batching=batching, length_ratio=length_ratio, compile_block=compile_block, loss_mode=loss_mode,
         change_weight=change["weight"], change_window_s=change["window_s"],
-        **(resume["metadata"] if resume else {}))
+        **(resume["metadata"] if resume else {}), **initialization)
     record.update(torch=torch.__version__, parameter_count=sum(p.numel() for p in network.parameters()))
     write_json(output / "manifest.json", record)
     try:
@@ -315,7 +327,8 @@ def train(args):
             population_types=list(circuit.population_types),
             normalization="counts / mean projection input across all selected receivers",
             numerical_guard_max_rate=1e6, dtype="float32", dt_s=task["dt_s"],
-            length_scale_mm=task["length_scale_mm"], resume=resume["metadata"] if resume else None))
+            length_scale_mm=task["length_scale_mm"], resume=resume["metadata"] if resume else None,
+            **({"initialization": initialization} if initialization else {})))
         history = resume["history"] if resume else []
         best = resume["best"] if resume else float("inf")
         completed = start_update
@@ -434,6 +447,7 @@ def main(argv=None):
     prep.add_argument("--census", default="results/hdeltab-extension-census-final-20261024")
     prep.add_argument("--inputs", default="results/vdeltae-inputs-live-20261024")
     prep.add_argument("--hdeltac", help="Verified bounded hDeltaC anatomy bundle; omitted keeps the original core")
+    prep.add_argument("--vdeltaf", help="Verified vDeltaF anatomy bundle for the circuit selected with --hdeltac")
     prep.add_argument("--seed", type=int, default=20261030)
     prep.add_argument("--dt", type=float, default=.0025)
     for split, count in [("train", 1024), ("validation", 128), ("test", 256)]:
@@ -451,6 +465,8 @@ def main(argv=None):
     fit.add_argument("--rewire-seed", type=int)
     fit.add_argument("--no-recurrence", action="store_true")
     fit.add_argument("--resume", help="Continue a verified complete training bundle from last.pt into a fresh output")
+    fit.add_argument("--initialize-from-original",
+                     help="Start a fresh optimizer from the selected original checkpoint of a paired sugar run")
     fit.add_argument("--updates", type=int, default=2000,
                      help="Optimizer updates to run now (additional updates when resuming)")
     fit.add_argument("--batch-size", type=int, default=8)

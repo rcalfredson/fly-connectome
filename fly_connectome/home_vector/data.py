@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 TYPES = ("hDeltaB", "vDeltaE", "hDeltaG")
-SUPPORTED_TYPES = TYPES + ("hDeltaC",)
+SUPPORTED_TYPES = TYPES + ("hDeltaC", "vDeltaF")
 OMISSIONS = ["PFNd/PFNv -> hDeltaG (unqueried)", "all edges into clamped PFNs",
              "all other populations and external boundary inputs"]
 
@@ -74,7 +74,7 @@ class Circuit:
         return tuple(t for t in SUPPORTED_TYPES if t in self.dynamic_types)
 
 
-def assemble(movement, census, inputs, hdeltac=None):
+def assemble(movement, census, inputs, hdeltac=None, vdeltaf=None):
     """Verify existing source formats before selecting a fixed circuit boundary."""
     import pandas as pd
     from fly_connectome.extension_analysis import validate_saved_census
@@ -164,7 +164,10 @@ def assemble(movement, census, inputs, hdeltac=None):
                       projections=projections, omitted=list(OMISSIONS))
     if hdeltac is not None:
         from .hdeltac import extend
-        return extend(circuit, provenance, hdeltac)
+        circuit, provenance = extend(circuit, provenance, hdeltac)
+    if vdeltaf is not None:
+        from .vdeltaf import extend
+        circuit, provenance = extend(circuit, provenance, vdeltaf)
     return circuit, provenance
 
 
