@@ -1,6 +1,7 @@
 """Compare exact and frozen-decoder goal bearings in the same PFL3 walker."""
 
 import argparse
+import json
 from pathlib import Path
 
 import matplotlib
@@ -10,7 +11,7 @@ import numpy as np
 import torch
 
 from ..__main__ import begin, fail, finish
-from ..data import encode
+from ..data import Circuit, digest, encode, verify_bundle
 from ..model import HomeVectorNetwork, recurrent_block
 from .pfl3_steering import (
     ARRIVAL_RADIUS_MM, DT_S, GOAL_BEARINGS, GOAL_DISTANCE_MM, START_ERRORS,
@@ -73,18 +74,34 @@ def plot_returns(output, bearing, examples):
     plt.close(fig)
 
 
-@torch.inference_mode()
-def run(training, output):
+def load_return_network(training):
+    manifest = verify_bundle(training)
+    if manifest["kind"] == "home_vector_training_v1":
+        if manifest["settings"]["benchmark"] or "best.pt" not in manifest["artifacts"]:
+            raise ValueError("Require a selected checkpoint from home-vector training.")
+        circuit = Circuit(**json.loads((training / "circuit.json").read_text()))
+        config = json.loads((training / "training_config.json").read_text())
+        path = training / "best.pt"
+        checkpoint = torch.load(path, weights_only=False, map_location="cpu")
+        selection = dict(update=checkpoint["update"], checkpoint_sha256=digest(path))
+        network = HomeVectorNetwork(circuit, recurrence=manifest["settings"]["recurrence"])
+        network.load_state_dict(checkpoint["model"])
+        return network, circuit, config["dt_s"], selection
     models, circuit, _, config, selection = load_selected_models(training)
-    dt = config["dt_s"]
     network = HomeVectorNetwork(circuit)
     network.load_state_dict(models["original"].state_dict())
+    return network, circuit, config["dt_s"], selection["original"]
+
+
+@torch.inference_mode()
+def run(training, output):
+    network, circuit, dt, selection = load_return_network(Path(training))
     network.eval()
     torch.set_num_threads(1)
     estimate = FrozenHomeEstimate(network, circuit, dt)
     outbound_s = GOAL_DISTANCE_MM / WALK_SPEED
     output, manifest = begin(output, "home_vector_pfl3_decoded_return_v1",
-                             training=str(training), checkpoint=selection["original"],
+                             training=str(training), checkpoint=selection,
                              neural_dt_s=dt, walker_dt_s=DT_S, outbound_s=outbound_s,
                              walk_speed_mm_s=WALK_SPEED, yaw_gain_deg_s_per_hz=YAW_GAIN,
                              goal_distance_mm=GOAL_DISTANCE_MM, arrival_radius_mm=ARRIVAL_RADIUS_MM,

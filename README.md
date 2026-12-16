@@ -1387,7 +1387,8 @@ training seed, update count, and other training settings. The option copies the
 shared parameters from the selected original checkpoint and starts a fresh
 optimizer. The expanded arm starts with zero coefficients from vDeltaF into
 the original cells and zero vDeltaF decoder weights. Both sets of coefficients
-are trainable.
+are trainable. The existing PFL3 decoded-return command accepts the resulting
+training bundles and evaluates their selected checkpoints.
 
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
