@@ -1390,6 +1390,25 @@ the original cells and zero vDeltaF decoder weights. Both sets of coefficients
 are trainable. The existing PFL3 decoded-return command accepts the resulting
 training bundles and evaluates their selected checkpoints.
 
+To test direct PFNd/PFNv input to hDeltaG on the same rotated paths:
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfn_hdeltag_replay \
+  --training results/vdeltaf-pilot-expanded-u500 \
+  --census results/cx-additional-input-census-20261111 \
+  --output results/pfn-hdeltag-frozen-expanded
+```
+
+The replay uses the body-level connections from the verified MaleCNS census.
+Each projection uses the model's usual normalization by mean contacts per
+hDeltaG receiver and the standard PFN coefficient of 1. The replay checks
+that zeroing the added coefficients reproduces the checkpoint predictions
+and rates exactly. The output includes bearing and vector errors, hDeltaG
+activity, and the signed northeast error by starting heading.
+Pass `--gains .001 .003 .01 .03 .1 .3 1` to test fixed fractions of the
+standard coefficient on both projections. Every sweep includes the
+zero-gain checkpoint comparison.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
