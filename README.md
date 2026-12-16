@@ -1476,6 +1476,28 @@ Pass `--checkpoint-update 425` to
 `python -m fly_connectome.home_vector.analysis.pfl3_decoded_return` to evaluate
 the saved state at update 425.
 
+### Test whether airflow distinguishes matched PFN movements
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfn_airflow_sensitivity \
+  --source results/cx-home-vector-vdeltaf-data-20261215 \
+  --census results/cx-additional-input-census-20261111 \
+  --output results/pfn-airflow-sensitivity
+```
+
+The analysis checks that the 122° and 132° walking directions and their
+leftward mirrors give identical PFNd/PFNv activity at the model's training
+precision. It compares the apparent wind and the corresponding bilateral
+static airflow terms from the published PFNa and PFNp_c model. Differences
+are reported relative to each type's peak bilateral amplitude at 20, 45, or
+60 cm/s reference airspeed. Walking-scale airflow extends below the published
+calibration range. [May et al. model code](https://github.com/nagellab/Mayetal2026/blob/main/Python/PFN_Model_Predictions/PFN_model.py)
+
+The PFNa projection uses the annotated bridge glomeruli and hemisphere
+assignments for 56 of 58 cells. It measures amplitude transfer with the
+existing compass phase convention. PFNa phase inversion, temporal responses,
+and a PFNp_c body-level projection are outside this calculation.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
