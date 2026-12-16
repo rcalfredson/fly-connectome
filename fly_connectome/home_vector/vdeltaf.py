@@ -12,24 +12,28 @@ from .data import Circuit, TYPES, digest, verify_bundle, write_json
 from .hdeltac import PAIR, contact_matrix
 
 
-KIND = "home_vector_vdeltaf_anatomy_v1"
 BASE_TYPES = (*TYPES, "hDeltaC")
 POPULATION = "vDeltaF"
 CONTACT_COLUMNS = [*PAIR, "weight"]
 
 
-def check_base(base):
-    if (base.population_types != BASE_TYPES or len(base.input_ids) != 60
-            or len(base.dynamic_ids) != 65 or len(base.edges) != 1626):
-        raise ValueError("Require the reviewed 60-input, 65-neuron hDeltaC circuit.")
+def check_base(base, population=POPULATION):
+    if population == POPULATION:
+        types, size, edges = BASE_TYPES, 65, 1626
+    elif population == "vDeltaG":
+        types, size, edges = (*BASE_TYPES, POPULATION), 83, 2086
+    else:
+        raise ValueError(f"Unsupported population extension: {population}.")
+    if (base.population_types, len(base.input_ids), len(base.dynamic_ids), len(base.edges)) != (types, 60, size, edges):
+        raise ValueError(f"Require the reviewed 60-input, {size}-neuron base for {population}.")
 
 
-def vdeltaf_ids(base, neurons):
+def population_ids(base, neurons, population):
     ids = sorted(neurons.bodyId.tolist())
     if (len(ids) != 18 or len(set(ids)) != 18 or min(ids) <= 0
-            or any(int(i) != i for i in ids) or not neurons.type.eq(POPULATION).all()
+            or any(int(i) != i for i in ids) or not neurons.type.eq(population).all()
             or set(ids) & set(base.input_ids + base.dynamic_ids)):
-        raise ValueError("Require the full population of 18 distinct vDeltaF body IDs.")
+        raise ValueError(f"Require the full population of 18 distinct {population} body IDs.")
     return [int(i) for i in ids]
 
 
@@ -38,12 +42,12 @@ def validate_contacts(base, ids, incoming, outgoing):
     contact_matrix(outgoing, ids, base.dynamic_ids)
 
 
-def projection_rows(base, ids, incoming, outgoing):
+def projection_rows(base, ids, incoming, outgoing, population):
     body_types = dict(zip(base.input_ids + base.dynamic_ids + ids,
-                          base.input_types + base.dynamic_types + [POPULATION] * len(ids)))
+                          base.input_types + base.dynamic_types + [population] * len(ids)))
     for edges, projections in (
-        (incoming, [(t, POPULATION) for t in (*dict.fromkeys(base.input_types), *BASE_TYPES, POPULATION)]),
-        (outgoing, [(POPULATION, t) for t in BASE_TYPES]),
+        (incoming, [(t, population) for t in (*dict.fromkeys(base.input_types), *base.population_types, population)]),
+        (outgoing, [(population, t) for t in base.population_types]),
     ):
         sources = edges.bodyId_pre.map(body_types)
         targets = edges.bodyId_post.map(body_types)
@@ -53,37 +57,37 @@ def projection_rows(base, ids, incoming, outgoing):
                        positive_pairs=len(selected)), selected
 
 
-def extend(base, provenance, anatomy):
+def extend(base, provenance, anatomy, population=POPULATION):
     """Verify the source bundle and append measured edges using the original normalization."""
     anatomy = Path(anatomy)
-    check_base(base)
+    check_base(base, population)
     manifest_sha = digest(anatomy / "manifest.json")
     manifest = verify_bundle(anatomy)
-    if manifest["kind"] != KIND or manifest["snapshot"] != list(provenance["snapshot"]):
-        raise ValueError("Require vDeltaF anatomy from the base circuit's dataset snapshot.")
+    if manifest["kind"] != f"home_vector_{population.lower()}_anatomy_v1" or manifest["snapshot"] != list(provenance["snapshot"]):
+        raise ValueError(f"Require {population} anatomy from the base circuit's dataset snapshot.")
     required = {"base_circuit.json", "neurons.csv", "incoming_connections.csv", "outgoing_connections.csv"}
     if not required <= manifest["artifacts"].keys():
-        raise ValueError("The vDeltaF anatomy manifest must cover the circuit, identities, and contacts.")
+        raise ValueError("The anatomy manifest must cover the circuit, identities, and contacts.")
     if json.loads((anatomy / "base_circuit.json").read_text()) != base.as_dict():
-        raise ValueError("vDeltaF anatomy was extracted for a different base circuit.")
-    ids = vdeltaf_ids(base, pd.read_csv(anatomy / "neurons.csv"))
+        raise ValueError(f"{population} anatomy was extracted for a different base circuit.")
+    ids = population_ids(base, pd.read_csv(anatomy / "neurons.csv"), population)
     incoming = pd.read_csv(anatomy / "incoming_connections.csv")
     outgoing = pd.read_csv(anatomy / "outgoing_connections.csv")
     validate_contacts(base, ids, incoming, outgoing)
-    projections = list(projection_rows(base, ids, incoming, outgoing))
+    projections = list(projection_rows(base, ids, incoming, outgoing, population))
     if [row for row, _ in projections] != manifest["summary"]:
         raise ValueError("Projection summaries disagree with the saved contacts.")
 
     result = copy.deepcopy(base.as_dict())
     result["dynamic_ids"].extend(ids)
-    result["dynamic_types"].extend([POPULATION] * len(ids))
+    result["dynamic_types"].extend([population] * len(ids))
     pre = {body: i for i, body in enumerate(result["input_ids"] + result["dynamic_ids"])}
     post = {body: i for i, body in enumerate(result["dynamic_ids"])}
     provenance = copy.deepcopy(provenance)
     for row, edges in projections:
         target = row["target_type"]
         denominator = row["contacts"] / result["dynamic_types"].count(target)
-        source_file = "incoming_connections.csv" if target == POPULATION else "outgoing_connections.csv"
+        source_file = "incoming_connections.csv" if target == population else "outgoing_connections.csv"
         for edge in edges.itertuples(index=False):
             result["edges"].append(dict(pre=pre[edge.bodyId_pre], post=post[edge.bodyId_post],
                                         contacts=int(edge.weight), denominator=denominator,
@@ -93,17 +97,18 @@ def extend(base, provenance, anatomy):
 
     verify_bundle(anatomy)
     if digest(anatomy / "manifest.json") != manifest_sha:
-        raise ValueError("vDeltaF anatomy changed during assembly.")
+        raise ValueError(f"{population} anatomy changed during assembly.")
     provenance["source_sha256"].update({
         str((anatomy / name).resolve()): value for name, value in manifest["artifacts"].items()
     })
     provenance["source_sha256"][str((anatomy / "manifest.json").resolve())] = manifest_sha
-    provenance.update(circuit_variant="hdeltac_vdeltaf", added_types=["hDeltaC", POPULATION])
+    provenance.update(circuit_variant=f"{provenance['circuit_variant']}_{population.lower()}",
+                      added_types=[*provenance["added_types"], population])
     return Circuit(**result), provenance
 
 
-def extract(client, source, outgoing_census, output):
-    """Fetch bounded projections and reconcile vDeltaF outputs with the saved census."""
+def extract(client, source, outgoing_census, output, population=POPULATION):
+    """Fetch bounded projections and reconcile outputs onto surveyed base neurons."""
     from neuprint import fetch_meta
     from fly_connectome.circuit_extension import neuron_query, save_raw
     from fly_connectome.connectivity import DATASET, SERVER
@@ -112,18 +117,20 @@ def extract(client, source, outgoing_census, output):
 
     source, outgoing_census = Path(source).resolve(), Path(outgoing_census).resolve()
     base, _, _ = load(source)
-    check_base(base)
+    check_base(base, population)
     provenance = json.loads((source / "sources.json").read_text())
     snapshot = provenance["snapshot"]
     saved = verify_bundle(outgoing_census)
     if snapshot[:2] != [SERVER, DATASET] or saved.get("snapshot") != snapshot:
         raise ValueError("The prepared circuit and outgoing census must use the same MaleCNS snapshot.")
     targets = pd.read_csv(outgoing_census / "targets.csv")
-    if (targets.bodyId.duplicated().any()
-            or dict(zip(targets.bodyId, targets.type)) != dict(zip(base.dynamic_ids, base.dynamic_types))):
-        raise ValueError("The outgoing census must cover all base dynamic neurons.")
+    surveyed = {body: kind for body, kind in zip(base.dynamic_ids, base.dynamic_types, strict=True)
+                if kind in BASE_TYPES}
+    if targets.bodyId.duplicated().any() or dict(zip(targets.bodyId, targets.type)) != surveyed:
+        raise ValueError("The outgoing census must cover the original 65 dynamic neurons.")
     output, record = begin(
-        output, KIND, source=str(source), source_manifest_sha256=digest(source / "manifest.json"),
+        output, f"home_vector_{population.lower()}_anatomy_v1",
+        source=str(source), source_manifest_sha256=digest(source / "manifest.json"),
         outgoing_census=str(outgoing_census),
         outgoing_census_manifest_sha256=digest(outgoing_census / "manifest.json"),
     )
@@ -132,10 +139,10 @@ def extract(client, source, outgoing_census, output):
         meta = fetch_meta(client=client)
         if [meta.get("uuid"), meta.get("latestMutationId")] != snapshot[2:]:
             raise ValueError("The live dataset differs from the saved circuit snapshot.")
-        query = neuron_query([POPULATION])
+        query = neuron_query([population])
         record["queries"]["neurons"] = query
         neurons = client.fetch_custom(query)
-        ids = vdeltaf_ids(base, neurons)
+        ids = population_ids(base, neurons, population)
         save_raw(output / "neurons.csv", neurons)
         write_json(output / "base_circuit.json", base.as_dict())
         results = []
@@ -154,10 +161,11 @@ ORDER BY bodyId_pre, bodyId_post"""
             results.append(edges)
         incoming, outgoing = results
         prior = pd.read_csv(outgoing_census / "incoming_connections.csv")
-        prior = prior.loc[prior.type.eq(POPULATION), CONTACT_COLUMNS]
-        pd.testing.assert_frame_equal(contact_matrix(outgoing, ids, base.dynamic_ids),
-                                      contact_matrix(prior, ids, base.dynamic_ids))
-        record["summary"] = [row for row, _ in projection_rows(base, ids, incoming, outgoing)]
+        prior = prior.loc[prior.type.eq(population), CONTACT_COLUMNS]
+        overlapping = outgoing.loc[outgoing.bodyId_post.isin(surveyed)]
+        pd.testing.assert_frame_equal(contact_matrix(overlapping, ids, surveyed),
+                                      contact_matrix(prior, ids, surveyed))
+        record["summary"] = [row for row, _ in projection_rows(base, ids, incoming, outgoing, population)]
         record["dataset_metadata"] = meta
         match_metadata(fetch_meta(client=client), meta)
         verify_bundle(outgoing_census)
@@ -209,9 +217,9 @@ def initialize_from_original(network, circuit, training, dt):
                 initialization_checkpoint=selection["original"])
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True, help="Prepared hDeltaC circuit")
+def main(population=POPULATION):
+    parser = argparse.ArgumentParser(description=f"Extract and verify bounded {population} projections.")
+    parser.add_argument("--source", type=Path, required=True, help=f"Prepared base circuit for {population}")
     parser.add_argument("--outgoing-census", type=Path, required=True, help="Verified 65-neuron input census")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -224,9 +232,10 @@ def main():
     if not token:
         parser.error("Set NEUPRINT_TOKEN locally before extraction.")
     try:
-        rows = extract(Client(SERVER, dataset=DATASET, token=token), args.source, args.outgoing_census, args.output)
+        rows = extract(Client(SERVER, dataset=DATASET, token=token), args.source, args.outgoing_census,
+                       args.output, population)
     except Exception as error:
-        print(f"vDeltaF extraction stopped ({type(error).__name__}).")
+        print(f"{population} extraction stopped ({type(error).__name__}).")
         return 1
     print(json.dumps(rows, indent=2))
     return 0

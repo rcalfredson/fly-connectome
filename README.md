@@ -1439,6 +1439,35 @@ Both runs start a fresh optimizer and copy the trained weights from the
 selected checkpoint. The new edge coefficients in the expanded arm start at
 zero and participate in training under the existing objective.
 
+### Test direct PFN input with vDeltaG in the recurrent circuit
+
+Use the vDeltaF prepared bundle as the anatomical base. The extractor queries
+inputs to all 18 vDeltaG cells and their outputs to the modeled populations on
+the same MaleCNS snapshot. Outputs to the original 65 cells are checked against
+the saved incoming census.
+
+```bash
+base=results/cx-home-vector-vdeltaf-data-20261215
+census=results/cx-additional-input-census-20261111
+anatomy=results/vdeltag-anatomy
+off=results/vdeltag-pfn-off-data
+on=results/vdeltag-pfn-on-data
+
+python -m fly_connectome.home_vector.vdeltag \
+  --source "$base" --outgoing-census "$census" --output "$anatomy"
+python -m fly_connectome.home_vector prepare-vdeltag "$base" \
+  --anatomy "$anatomy" --output "$off"
+python -m fly_connectome.home_vector prepare-pfn-hdeltag "$off" \
+  --census "$census" --output "$on"
+```
+
+For both arms, use the same `--initialize-from-selected` checkpoint and
+training settings as in the direct-PFN comparison above. Both contain vDeltaG.
+Its inputs and internal edges use standard initialization. Its output weights
+to the existing cells and its decoder weights start at zero. In the direct-PFN
+arm, the new PFN-to-hDeltaG weights also start at zero. All these weights are
+trainable.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

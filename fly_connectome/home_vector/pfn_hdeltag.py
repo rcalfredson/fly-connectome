@@ -111,7 +111,7 @@ def prepare(source, census, output):
 
 
 def initialize_from_selected(network, circuit, prepared, training, dt):
-    """Start from a selected checkpoint with identical neurons and optional appended PFN edges."""
+    """Start from a selected checkpoint with optional vDeltaG and direct PFN input."""
     import torch
 
     training = Path(training).resolve()
@@ -129,14 +129,31 @@ def initialize_from_selected(network, circuit, prepared, training, dt):
            for name in ("task.json", "trajectories.json")):
         raise ValueError("The selected checkpoint and prepared arm must use identical task data.")
     base = json.loads((training / "circuit.json").read_text())
+    base_circuit = Circuit(**base)
     shared = len(base["edges"])
-    if dict(circuit.as_dict(), edges=circuit.edges[:shared]) != base:
+    old_size = len(base_circuit.dynamic_ids)
+    old_populations = len(base_circuit.population_types)
+    prefix = dict(circuit.as_dict(), edges=circuit.edges[:shared],
+                  dynamic_ids=circuit.dynamic_ids[:old_size], dynamic_types=circuit.dynamic_types[:old_size])
+    if prefix != base:
         raise ValueError("The prepared arm must preserve all original neurons, inputs, and edges.")
+    new_types = circuit.dynamic_types[old_size:]
+    if new_types and (new_types != ["vDeltaG"] * 18
+                      or "vDeltaG" in base_circuit.population_types
+                      or circuit.population_types != (*base_circuit.population_types, "vDeltaG")):
+        raise ValueError("Only the full vDeltaG population may be appended.")
     new_edges = circuit.edges[shared:]
-    if any(edge["pre"] >= len(circuit.input_ids)
-           or circuit.input_types[edge["pre"]] not in PFN_TYPES
-           or circuit.dynamic_types[edge["post"]] != TARGET for edge in new_edges):
-        raise ValueError("Only direct PFN edges to hDeltaG may be appended.")
+    input_count = len(circuit.input_ids)
+    zeroed = []
+    for index, edge in enumerate(new_edges, shared):
+        if edge["post"] >= old_size:
+            continue
+        from_vdeltag = edge["pre"] >= input_count + old_size
+        direct_pfn = (edge["pre"] < input_count and circuit.input_types[edge["pre"]] in PFN_TYPES
+                      and circuit.dynamic_types[edge["post"]] == TARGET)
+        if not (from_vdeltag or direct_pfn):
+            raise ValueError("Only vDeltaG and direct PFN input to hDeltaG may add connections.")
+        zeroed.append(index)
     config = json.loads((training / "training_config.json").read_text())
     if config["dt_s"] != dt:
         raise ValueError("The checkpoint timestep must match the prepared task.")
@@ -145,13 +162,18 @@ def initialize_from_selected(network, circuit, prepared, training, dt):
     state = checkpoint["model"]
     with torch.no_grad():
         network.a[:shared].copy_(state["a"])
-        network.a[shared:].zero_()
-        for name in ("bias", "tau", "D", "d"):
-            getattr(network, name).copy_(state[name])
+        network.a[zeroed] = 0.
+        network.bias[:old_populations].copy_(state["bias"])
+        network.tau[:old_populations].copy_(state["tau"])
+        network.D[:, :old_size].copy_(state["D"])
+        network.D[:, old_size:].zero_()
+        network.d.copy_(state["d"])
     if digest(training / "manifest.json") != manifest_sha:
         raise ValueError("The initialization source changed while loading.")
+    added = (dict(added_neurons=len(new_types), zero_initialized_added_edges=len(zeroed)) if new_types
+             else dict(added_edge_initial_coefficient=0.))
     return dict(initialization_source=str(training), initialization_manifest_sha256=manifest_sha,
                 initialization_checkpoint=dict(update=checkpoint["update"], checkpoint_sha256=digest(path)),
-                added_edges=len(new_edges), added_edge_initial_coefficient=0.)
+                added_edges=len(new_edges), **added)
 
 

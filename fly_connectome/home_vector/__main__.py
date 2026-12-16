@@ -104,6 +104,11 @@ def prepare_pfn_hdeltag(args):
     return prepare(args.source, args.census, args.output)
 
 
+def prepare_vdeltag(args):
+    from .vdeltag import prepare
+    return prepare(args.source, args.anatomy, args.output)
+
+
 def metrics(predictions, targets):
     errors = np.concatenate([p - y for p, y in zip(predictions, targets)])
     truth = np.concatenate(targets)
@@ -472,6 +477,11 @@ def main(argv=None):
     pfn.add_argument("--census", required=True, help="Verified incoming-contact census")
     pfn.add_argument("--output", required=True)
     pfn.set_defaults(action=prepare_pfn_hdeltag)
+    vdeltag = sub.add_parser("prepare-vdeltag", help="Append verified vDeltaG neurons and connections")
+    vdeltag.add_argument("source", help="Prepared vDeltaF home-vector bundle")
+    vdeltag.add_argument("--anatomy", required=True, help="Verified vDeltaG anatomy bundle")
+    vdeltag.add_argument("--output", required=True)
+    vdeltag.set_defaults(action=prepare_vdeltag)
     ridge = sub.add_parser("baselines")
     ridge.add_argument("source")
     ridge.add_argument("--output", required=True)
@@ -487,7 +497,7 @@ def main(argv=None):
     start.add_argument("--initialize-from-original",
                        help="Start a fresh optimizer from the selected original checkpoint of a paired sugar run")
     start.add_argument("--initialize-from-selected",
-                       help="Start a fresh optimizer from best.pt, optionally adding zeroed PFN edges to hDeltaG")
+                       help="Start a fresh optimizer from best.pt with optional vDeltaG and direct PFN input")
     fit.add_argument("--updates", type=int, default=2000,
                      help="Optimizer updates to run now (additional updates when resuming)")
     fit.add_argument("--batch-size", type=int, default=8)
