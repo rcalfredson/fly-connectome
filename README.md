@@ -1585,6 +1585,24 @@ through 320.625° in 45° steps. The maximum gap between validation bearings fal
 from 45° to 28.125°. The heading errors, ranking rules, and 28-start benchmark
 are the same for both grids.
 
+### Confirm frozen checkpoint picks on new return starts
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfl3_checkpoint_confirmation \
+  --standard results/vdeltad-bearing-coverage-validation-20261217 \
+  --dense results/vdeltad-dense-validation-20261217 \
+  --workers 8 --output results/vdeltad-fresh-start-confirmation
+```
+
+The command reads the completed selection bundles and checks the original
+checkpoint hashes. It evaluates their frozen picks on 96 new starts, crossing
+16 bearings (11.25° through 348.75° in 22.5° steps) with six heading errors
+(-150°, -90°, -30°, 30°, 90°, and 150°). All confirmation bearings differ
+from the validation and original benchmark bearings. The output reports
+arrivals, weakest-bearing counts, and distances for each pick. When two
+rules select the same checkpoint, the trials run once and both picks use
+those results.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset
