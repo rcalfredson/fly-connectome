@@ -1567,15 +1567,23 @@ python -m fly_connectome.home_vector.analysis.pfl3_checkpoint_validation \
 The comparison evaluates `best.pt` and the numbered checkpoints on 40
 closed-loop validation starts. These cross eight off-axis goal bearings
 (22.5° through 337.5° in 45° steps) with five initial heading errors
-(-120°, -60°, 0°, 60°, and 120°). Within each run, selection ranks by total
-arrivals, then by arrivals at the weakest bearing. Remaining ties favor a
-smaller median walked-distance ratio among successful returns, measured
-against the exact-bearing walker on the same starts, then the earlier update.
+(-120°, -60°, 0°, 60°, and 120°). The `closed_loop` rule ranks by total
+arrivals, then by arrivals at the weakest bearing. The `bearing_coverage` rule
+ranks by the sum of arrivals at the two weakest bearings, then by total
+arrivals. Both break remaining ties by the median successful walked-distance
+ratio to the exact-bearing walker on those same starts, then the earlier update.
 
-The two selected checkpoints are evaluated on the original 28-start benchmark
-after ranking. `selection_comparison.csv` compares the picks and their return
-counts. `validation_checkpoint_scores.csv` includes per-bearing results for
-every candidate, and `return_trials.csv` records each individual return.
+The trajectory-loss pick and the two closed-loop picks are evaluated on the
+original 28-start benchmark after ranking. `selection_comparison.csv` compares
+the picks and their return counts. `validation_checkpoint_scores.csv` includes
+per-bearing results for every candidate, and `return_trials.csv` records each
+individual return.
+
+Add `--validation-grid dense` to repeat the comparison on 80 starts. This keeps
+the eight original validation bearings and interleaves eight more, from 5.625°
+through 320.625° in 45° steps. The maximum gap between validation bearings falls
+from 45° to 28.125°. The heading errors, ranking rules, and 28-start benchmark
+are the same for both grids.
 
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains

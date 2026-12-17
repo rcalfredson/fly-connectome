@@ -18,11 +18,12 @@ from .reliable_evaluation import csv_rows
 
 
 VALIDATION_BEARINGS = tuple(22.5 + 45 * i for i in range(8))
-VALIDATION_ERRORS = (-120, -60, 0, 60, 120)
-SUITES = {
-    "validation": (VALIDATION_BEARINGS, VALIDATION_ERRORS),
-    "benchmark": (GOAL_BEARINGS, START_ERRORS),
+INTERLEAVED_BEARINGS = tuple(5.625 + 45 * i for i in range(8))
+VALIDATION_GRIDS = {
+    "standard": VALIDATION_BEARINGS,
+    "dense": tuple(sorted(VALIDATION_BEARINGS + INTERLEAVED_BEARINGS)),
 }
+VALIDATION_ERRORS = (-120, -60, 0, 60, 120)
 
 
 def candidates(training, manifest):
@@ -39,12 +40,11 @@ def candidates(training, manifest):
 
 @torch.inference_mode()
 def evaluate(job):
-    training, update, numbered_checkpoint, suite = job
+    training, update, numbered_checkpoint, suite, (bearings, errors) = job
     network, circuit, dt, checkpoint = load_return_network(training, numbered_checkpoint)
     network.eval()
     if checkpoint["update"] != update:
         raise ValueError(f"Unexpected checkpoint update for {training}")
-    bearings, errors = SUITES[suite]
     identities = dict(training=str(training), update=update, suite=suite,
                       checkpoint_sha256=checkpoint["checkpoint_sha256"])
     trials = []
@@ -63,9 +63,11 @@ def evaluate(job):
         ))
     by_bearing = {bearing: sum(row["arrived"] for row in trials if row["bearing_deg"] == bearing)
                   for bearing in bearings}
+    ordered_arrivals = sorted(by_bearing.values())
     successful = [row["distance_ratio"] for row in trials if row["arrived"]]
     summary = dict(**identities, arrivals=len(successful), starts=len(trials),
-                   worst_bearing_arrivals=min(by_bearing.values()),
+                   worst_bearing_arrivals=ordered_arrivals[0],
+                   weakest_two_bearing_arrivals=sum(ordered_arrivals[:2]),
                    median_success_distance_ratio=median(successful) if successful else None,
                    **{f"arrivals_{b:g}deg": count for b, count in by_bearing.items()})
     return summary, trials
@@ -77,19 +79,31 @@ def rank(row):
             distance if distance is not None else float("inf"), row["update"])
 
 
-def run(trainings, output, workers=1):
+def rank_bearing_coverage(row):
+    total, _, distance, update = rank(row)
+    return (-row["weakest_two_bearing_arrivals"], total, distance, update)
+
+
+def run(trainings, output, workers=1, validation_grid="standard"):
     paths = [Path(path).resolve() for path in trainings]
     if not paths or len(set(paths)) != len(paths) or workers < 1:
         raise ValueError("Provide distinct training runs and at least one worker.")
     hashes = {str(path): digest(path / "manifest.json") for path in paths}
     options = {path: dict(candidates(path, verify_bundle(path))) for path in paths}
-    jobs = [(path, update, number, "validation") for path, available in options.items()
+    suites = {
+        "validation": (VALIDATION_GRIDS[validation_grid], VALIDATION_ERRORS),
+        "benchmark": (GOAL_BEARINGS, START_ERRORS),
+    }
+    jobs = [(path, update, number, "validation", suites["validation"]) for path, available in options.items()
             for update, number in available.items()]
     output, record = begin(
         output, "home_vector_pfl3_checkpoint_validation_v1",
-        training_manifest_sha256=hashes, suites=SUITES,
+        training_manifest_sha256=hashes, validation_grid=validation_grid, suites=suites,
         ranking=["total arrivals descending", "worst-bearing arrivals descending",
                  "median successful distance ratio ascending", "earlier update"],
+        bearing_coverage_ranking=["sum of arrivals at the two weakest bearings descending",
+                                  "total arrivals descending",
+                                  "median successful distance ratio ascending", "earlier update"],
     )
     record["analysis_sha256"] = {Path(file).name: digest(file) for file in
                                  (__file__, pfl3_decoded_return.__file__, pfl3_steering.__file__)}
@@ -101,10 +115,13 @@ def run(trainings, output, workers=1):
             benchmark_jobs = []
             for path, available in options.items():
                 loss_pick = next(iter(available))
-                navigation_pick = min((row for row, _ in validation if row["training"] == str(path)),
-                                      key=rank)["update"]
-                winners[path] = {"trajectory_loss": loss_pick, "closed_loop": navigation_pick}
-                benchmark_jobs.extend((path, update, available[update], "benchmark")
+                scores = [row for row, _ in validation if row["training"] == str(path)]
+                winners[path] = {
+                    "trajectory_loss": loss_pick,
+                    "closed_loop": min(scores, key=rank)["update"],
+                    "bearing_coverage": min(scores, key=rank_bearing_coverage)["update"],
+                }
+                benchmark_jobs.extend((path, update, available[update], "benchmark", suites["benchmark"])
                                       for update in dict.fromkeys(winners[path].values()))
             benchmark = list(pool.map(evaluate, benchmark_jobs))
         checks = {(row["training"], row["update"]): row for row, _ in validation}
@@ -119,6 +136,7 @@ def run(trainings, output, workers=1):
                 comparison.append(dict(
                     training=str(path), rule=rule, update=update,
                     validation_arrivals=val["arrivals"], validation_worst_bearing=val["worst_bearing_arrivals"],
+                    validation_weakest_two_bearings=val["weakest_two_bearing_arrivals"],
                     **{f"benchmark_{k}": v for k, v in bench.items()
                        if k == "arrivals" or k.startswith("arrivals_") or k == "median_success_distance_ratio"},
                 ))
@@ -142,8 +160,10 @@ def main():
     parser.add_argument("training", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--validation-grid", choices=VALIDATION_GRIDS, default="standard",
+                        help="Use eight standard bearings or sixteen interleaved bearings.")
     args = parser.parse_args()
-    print(json.dumps(run(args.training, args.output, args.workers), indent=2))
+    print(json.dumps(run(args.training, args.output, args.workers, args.validation_grid), indent=2))
 
 
 if __name__ == "__main__":
