@@ -14,7 +14,7 @@ from .hdeltac import PAIR, contact_matrix
 
 BASE_TYPES = (*TYPES, "hDeltaC")
 POPULATION = "vDeltaF"
-EXTENSION_SIZES = {"vDeltaF": 18, "vDeltaG": 18, "vDeltaD": 21}
+EXTENSION_SIZES = {"vDeltaF": 18, "vDeltaG": 18, "vDeltaD": 21, "hDeltaF": 8}
 CONTACT_COLUMNS = [*PAIR, "weight"]
 
 
@@ -87,10 +87,17 @@ def load_anatomy(base, snapshot, anatomy, population):
     return ids, projections, manifest, manifest_sha
 
 
-def extend(base, provenance, anatomy, population=POPULATION):
+def extend(base, provenance, anatomy, population=POPULATION, source_sha=None):
     """Verify the source bundle and append measured edges using the original normalization."""
     anatomy = Path(anatomy)
-    ids, projections, manifest, manifest_sha = load_anatomy(base, provenance["snapshot"], anatomy, population)
+    if population == "hDeltaF":
+        from .hdelta_recurrent_audit import load_hdeltaf_anatomy
+
+        ids, projections, manifest, manifest_sha = load_hdeltaf_anatomy(
+            base, provenance["snapshot"], anatomy, source_sha,
+        )
+    else:
+        ids, projections, manifest, manifest_sha = load_anatomy(base, provenance["snapshot"], anatomy, population)
     result = copy.deepcopy(base.as_dict())
     result["dynamic_ids"].extend(ids)
     result["dynamic_types"].extend([population] * len(ids))
@@ -100,7 +107,10 @@ def extend(base, provenance, anatomy, population=POPULATION):
     for row, edges in projections:
         target = row["target_type"]
         denominator = row["contacts"] / result["dynamic_types"].count(target)
-        source_file = "incoming_connections.csv" if target == population else "outgoing_connections.csv"
+        if population == "hDeltaF":
+            source_file = "candidate_contacts.csv"
+        else:
+            source_file = "incoming_connections.csv" if target == population else "outgoing_connections.csv"
         for edge in edges.itertuples(index=False):
             result["edges"].append(dict(pre=pre[edge.bodyId_pre], post=post[edge.bodyId_post],
                                         contacts=int(edge.weight), denominator=denominator,

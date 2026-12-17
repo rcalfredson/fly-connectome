@@ -12,6 +12,7 @@ from .vdeltaf import EXTENSION_SIZES
 
 
 PFN_TYPES = ("PFNd", "PFNv")
+WARM_START_PARENTS = {"vDeltaG": None, "vDeltaD": "vDeltaG", "hDeltaF": "vDeltaD"}
 TARGET = "hDeltaG"
 
 
@@ -141,12 +142,13 @@ def initialize_from_selected(network, circuit, prepared, training, dt):
     new_types = circuit.dynamic_types[old_size:]
     if new_types:
         population = new_types[0]
-        if (population not in ("vDeltaG", "vDeltaD")
+        parent_population = WARM_START_PARENTS.get(population)
+        if (population not in WARM_START_PARENTS
                 or new_types != [population] * EXTENSION_SIZES[population]
                 or population in base_circuit.population_types
                 or circuit.population_types != (*base_circuit.population_types, population)
-                or (population == "vDeltaD" and "vDeltaG" not in base_circuit.population_types)):
-            raise ValueError("Require a full vDeltaG extension or a full vDeltaD extension of a vDeltaG circuit.")
+                or (parent_population is not None and parent_population not in base_circuit.population_types)):
+            raise ValueError("Require a full approved population extension of the matching parent circuit.")
     new_edges = circuit.edges[shared:]
     input_count = len(circuit.input_ids)
     zeroed = []

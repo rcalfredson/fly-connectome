@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 TYPES = ("hDeltaB", "vDeltaE", "hDeltaG")
-SUPPORTED_TYPES = TYPES + ("hDeltaC", "vDeltaF", "vDeltaG", "vDeltaD")
+SUPPORTED_TYPES = TYPES + ("hDeltaC", "vDeltaF", "vDeltaG", "vDeltaD", "hDeltaF")
 OMISSIONS = ["PFNd/PFNv -> hDeltaG (unqueried)", "all edges into clamped PFNs",
              "all other populations and external boundary inputs"]
 

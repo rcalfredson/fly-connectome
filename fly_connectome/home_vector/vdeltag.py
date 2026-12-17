@@ -22,7 +22,7 @@ def prepare(source, anatomy, output, population="vDeltaG"):
         raise ValueError("Require a prepared home-vector bundle.")
     base = Circuit(**json.loads((source / "circuit.json").read_text()))
     provenance = json.loads((source / "sources.json").read_text())
-    circuit, provenance = extend(base, provenance, anatomy, population=population)
+    circuit, provenance = extend(base, provenance, anatomy, population=population, source_sha=source_sha)
     output, record = begin(
         output, "home_vector_prepared_v1", **dict(
             manifest["settings"], source=str(source), source_manifest_sha256=source_sha,

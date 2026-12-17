@@ -484,7 +484,7 @@ def main(argv=None):
     pfn.add_argument("--census", required=True, help="Verified incoming-contact census")
     pfn.add_argument("--output", required=True)
     pfn.set_defaults(action=prepare_pfn_hdeltag)
-    for population, parent in (("vDeltaG", "vDeltaF"), ("vDeltaD", "vDeltaG")):
+    for population, parent in (("vDeltaG", "vDeltaF"), ("vDeltaD", "vDeltaG"), ("hDeltaF", "vDeltaD")):
         extension = sub.add_parser(f"prepare-{population.lower()}",
                                    help=f"Append verified {population} neurons and connections")
         extension.add_argument("source", help=f"Prepared {parent} home-vector bundle")

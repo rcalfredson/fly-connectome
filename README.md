@@ -1580,6 +1580,24 @@ initialization. Its outputs to existing neurons and its decoder columns start
 at zero. All coefficients can change during fine-tuning. The audited base
 keeps the optional direct PFNd/PFNv inputs to hDeltaG off in both arms.
 
+### Train the circuit with hDeltaF
+
+```bash
+python -m fly_connectome.home_vector prepare-hdeltaf \
+  results/cx-home-vector-vdeltad-data-20261216 \
+  --anatomy results/hdeltaj-hdeltaf-recurrent-audit-20261217 \
+  --output results/cx-home-vector-hdeltaf-data
+```
+
+The preparation uses the eight hDeltaF bodies and their contacts with the
+audited vDeltaD circuit, including contacts within hDeltaF. The parent circuit's
+neurons, edges, and training tasks are preserved. For a matched comparison,
+pass the expanded bundle and the original vDeltaD bundle to separate training
+runs with the same `--initialize-from-selected` parent, seed, and settings.
+The expanded arm starts with standard initialization for inputs to hDeltaF and
+its internal connections. Its outputs to existing cells and its decoder
+columns start at zero, then participate in training.
+
 ### Compare checkpoint selection rules for PFL3 returns
 
 ```bash

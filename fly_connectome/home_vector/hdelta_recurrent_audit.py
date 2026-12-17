@@ -11,7 +11,7 @@ import pandas as pd
 from .__main__ import begin, finish, load
 from .data import digest, verify_bundle, write_json
 from .hdeltac import contact_matrix
-from .vdeltaf import BASE_TYPES, CONTACT_COLUMNS
+from .vdeltaf import BASE_TYPES, CONTACT_COLUMNS, population_ids, projection_rows, validate_contacts
 
 
 CANDIDATES = ("hDeltaF", "hDeltaJ")
@@ -34,6 +34,27 @@ def candidate_ids(circuit, neurons):
             or set(ids) & set(circuit.input_ids + circuit.dynamic_ids)):
         raise ValueError("Require distinct exact-type hDeltaF and hDeltaJ bodies outside the circuit.")
     return ids.astype("int64").tolist()
+
+
+def load_hdeltaf_anatomy(base, snapshot, anatomy, source_sha):
+    """Read the hDeltaF projections from a survey of the exact parent circuit."""
+    manifest_sha = digest(anatomy / "manifest.json")
+    manifest = verify_bundle(anatomy)
+    required = {"candidate_neurons.csv", "candidate_contacts.csv"}
+    if ("vDeltaD" not in base.population_types or not source_sha
+            or manifest["kind"] != "home_vector_hdelta_recurrent_audit_v1"
+            or manifest["snapshot"] != list(snapshot)
+            or manifest["settings"]["source_manifest_sha256"] != source_sha
+            or not required <= manifest["artifacts"].keys()):
+        raise ValueError("Require the hDeltaF survey of this prepared vDeltaD circuit and snapshot.")
+    neurons = pd.read_csv(anatomy / "candidate_neurons.csv")
+    ids = population_ids(base, neurons.loc[neurons.type.eq("hDeltaF")], "hDeltaF")
+    edges = pd.read_csv(anatomy / "candidate_contacts.csv")
+    incoming = edges.loc[edges.bodyId_post.isin(ids) & edges.bodyId_pre.isin(base.input_ids + base.dynamic_ids + ids)]
+    outgoing = edges.loc[edges.bodyId_pre.isin(ids) & edges.bodyId_post.isin(base.dynamic_ids)]
+    validate_contacts(base, ids, incoming, outgoing)
+    projections = list(projection_rows(base, ids, incoming, outgoing, "hDeltaF"))
+    return ids, projections, manifest, manifest_sha
 
 
 def summarize(circuit, neurons, edges):
