@@ -1598,6 +1598,21 @@ The expanded arm starts with standard initialization for inputs to hDeltaF and
 its internal connections. Its outputs to existing cells and its decoder
 columns start at zero, then participate in training.
 
+### Prepare the circuit with hDeltaJ
+
+```bash
+python -m fly_connectome.home_vector prepare-hdeltaj \
+  results/cx-home-vector-vdeltad-data-20261216 \
+  --anatomy results/hdeltaj-hdeltaf-recurrent-audit-20261217 \
+  --output results/cx-home-vector-hdeltaj-data
+```
+
+This is a separate expansion of the audited vDeltaD circuit using all 31
+hDeltaJ cells. It includes their contacts with the parent circuit and
+within hDeltaJ. The prepared bundle supports the same selected-checkpoint
+warm start, with hDeltaJ outputs to existing cells and decoder columns
+initialized at zero.
+
 ### Compare checkpoint selection rules for PFL3 returns
 
 ```bash

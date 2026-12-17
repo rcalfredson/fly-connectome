@@ -14,7 +14,7 @@ from .hdeltac import PAIR, contact_matrix
 
 BASE_TYPES = (*TYPES, "hDeltaC")
 POPULATION = "vDeltaF"
-EXTENSION_SIZES = {"vDeltaF": 18, "vDeltaG": 18, "vDeltaD": 21, "hDeltaF": 8}
+EXTENSION_SIZES = {"vDeltaF": 18, "vDeltaG": 18, "vDeltaD": 21, "hDeltaF": 8, "hDeltaJ": 31}
 CONTACT_COLUMNS = [*PAIR, "weight"]
 
 
@@ -90,11 +90,12 @@ def load_anatomy(base, snapshot, anatomy, population):
 def extend(base, provenance, anatomy, population=POPULATION, source_sha=None):
     """Verify the source bundle and append measured edges using the original normalization."""
     anatomy = Path(anatomy)
-    if population == "hDeltaF":
-        from .hdelta_recurrent_audit import load_hdeltaf_anatomy
+    from_recurrent_audit = population in ("hDeltaF", "hDeltaJ")
+    if from_recurrent_audit:
+        from .hdelta_recurrent_audit import load_candidate_anatomy
 
-        ids, projections, manifest, manifest_sha = load_hdeltaf_anatomy(
-            base, provenance["snapshot"], anatomy, source_sha,
+        ids, projections, manifest, manifest_sha = load_candidate_anatomy(
+            base, provenance["snapshot"], anatomy, source_sha, population,
         )
     else:
         ids, projections, manifest, manifest_sha = load_anatomy(base, provenance["snapshot"], anatomy, population)
@@ -107,7 +108,7 @@ def extend(base, provenance, anatomy, population=POPULATION, source_sha=None):
     for row, edges in projections:
         target = row["target_type"]
         denominator = row["contacts"] / result["dynamic_types"].count(target)
-        if population == "hDeltaF":
+        if from_recurrent_audit:
             source_file = "candidate_contacts.csv"
         else:
             source_file = "incoming_connections.csv" if target == population else "outgoing_connections.csv"

@@ -12,7 +12,7 @@ from .vdeltaf import EXTENSION_SIZES
 
 
 PFN_TYPES = ("PFNd", "PFNv")
-WARM_START_PARENTS = {"vDeltaG": None, "vDeltaD": "vDeltaG", "hDeltaF": "vDeltaD"}
+WARM_START_PARENTS = {"vDeltaG": None, "vDeltaD": "vDeltaG", "hDeltaF": "vDeltaD", "hDeltaJ": "vDeltaD"}
 TARGET = "hDeltaG"
 
 
