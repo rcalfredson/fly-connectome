@@ -104,51 +104,57 @@ def load_return_network(training, checkpoint_update=None):
     return network, circuit, config["dt_s"], selection["original"]
 
 
+def return_trials(network, circuit, dt, bearings, heading_errors):
+    """Yield paired exact and decoded walks from each prescribed start."""
+    estimate = FrozenHomeEstimate(network, circuit, dt)
+    outbound_s = GOAL_DISTANCE_MM / WALK_SPEED
+    for bearing in bearings:
+        estimate.state.zero_()
+        estimate.advance(bearing + 180, outbound_s)
+        outbound_state = estimate.state.clone()
+        outbound_input = encode(circuit, [[bearing + 180, WALK_SPEED, 0]])
+        replay_input = outbound_state.new_tensor(outbound_input).expand(1, round(outbound_s / dt) + 1, -1)
+        _, replay_rates = network(replay_input, dt)
+        torch.testing.assert_close(outbound_state, replay_rates[:, -1], atol=1e-5, rtol=1e-5)
+        for error in heading_errors:
+            estimate.state = outbound_state.clone()
+            yield bearing, error, {
+                "exact": walk_to_goal(bearing, error),
+                "decoded": walk_to_goal(bearing, error, home_estimate=estimate),
+            }
+
+
 @torch.inference_mode()
-def run(training, output, checkpoint_update=None):
+def run(training, output, checkpoint_update=None, bearings=GOAL_BEARINGS, heading_errors=START_ERRORS):
     network, circuit, dt, selection = load_return_network(training, checkpoint_update)
     network.eval()
     torch.set_num_threads(1)
-    estimate = FrozenHomeEstimate(network, circuit, dt)
     outbound_s = GOAL_DISTANCE_MM / WALK_SPEED
     output, manifest = begin(output, "home_vector_pfl3_decoded_return_v1",
                              training=str(training), checkpoint=selection,
                              neural_dt_s=dt, walker_dt_s=DT_S, outbound_s=outbound_s,
                              walk_speed_mm_s=WALK_SPEED, yaw_gain_deg_s_per_hz=YAW_GAIN,
                              goal_distance_mm=GOAL_DISTANCE_MM, arrival_radius_mm=ARRIVAL_RADIUS_MM,
-                             time_limit_s=TIME_LIMIT_S, initial_goal_bearings_deg=GOAL_BEARINGS,
-                             start_errors_deg=START_ERRORS, heading_source="simulator",
+                             time_limit_s=TIME_LIMIT_S, initial_goal_bearings_deg=bearings,
+                             start_errors_deg=heading_errors, heading_source="simulator",
                              handoff="Instantaneous heading assignment at return onset.",
                              undefined_bearing="Zero yaw and continued forward walking below 1e-6 mm.")
     try:
         traces, summary = [], []
-        examples = {bearing: {"exact": [], "decoded": []} for bearing in GOAL_BEARINGS}
-        for bearing in GOAL_BEARINGS:
-            estimate.state.zero_()
-            estimate.advance(bearing + 180, outbound_s)
-            outbound_state = estimate.state.clone()
-            # Check the streaming update against the original replay entry point.
-            outbound_input = encode(circuit, [[bearing + 180, WALK_SPEED, 0]])
-            replay_input = outbound_state.new_tensor(outbound_input).expand(1, round(outbound_s / dt) + 1, -1)
-            _, replay_rates = network(replay_input, dt)
-            torch.testing.assert_close(outbound_state, replay_rates[:, -1], atol=1e-5, rtol=1e-5)
-            for error in START_ERRORS:
-                estimate.state = outbound_state.clone()
-                for condition, rows in (
-                    ("exact", walk_to_goal(bearing, error)),
-                    ("decoded", walk_to_goal(bearing, error, home_estimate=estimate)),
-                ):
-                    traces.extend({"bearing_source": condition, **row} for row in rows)
-                    first, last = rows[0], rows[-1]
-                    summary.append({
-                        "bearing_source": condition, "initial_goal_bearing_deg": bearing,
-                        "initial_heading_error_deg": error, "initial_supplied_bearing_deg": first["goal_bearing_deg"],
-                        "initial_bearing_error_deg": first.get("bearing_error_deg", 0),
-                        "initial_yaw_deg_s": first["yaw_deg_s"],
-                        "closest_approach_mm": min(row["distance_mm"] for row in rows),
-                        "reached_goal": last["reached_goal"], "end_time_s": last["time_s"],
-                    })
-                    examples[bearing][condition].append((error, rows))
+        examples = {bearing: {"exact": [], "decoded": []} for bearing in bearings}
+        for bearing, error, walks in return_trials(network, circuit, dt, bearings, heading_errors):
+            for condition, rows in walks.items():
+                traces.extend({"bearing_source": condition, **row} for row in rows)
+                first, last = rows[0], rows[-1]
+                summary.append({
+                    "bearing_source": condition, "initial_goal_bearing_deg": bearing,
+                    "initial_heading_error_deg": error, "initial_supplied_bearing_deg": first["goal_bearing_deg"],
+                    "initial_bearing_error_deg": first.get("bearing_error_deg", 0),
+                    "initial_yaw_deg_s": first["yaw_deg_s"],
+                    "closest_approach_mm": min(row["distance_mm"] for row in rows),
+                    "reached_goal": last["reached_goal"], "end_time_s": last["time_s"],
+                })
+                examples[bearing][condition].append((error, rows))
         csv_rows(output / "return_traces.csv", traces)
         csv_rows(output / "return_summary.csv", summary)
         for bearing, trials in examples.items():

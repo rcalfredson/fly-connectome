@@ -1556,6 +1556,27 @@ initialization. Its outputs to existing neurons and its decoder columns start
 at zero. All coefficients can change during fine-tuning. The audited base
 keeps the optional direct PFNd/PFNv inputs to hDeltaG off in both arms.
 
+### Compare checkpoint selection rules for PFL3 returns
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfl3_checkpoint_validation \
+  results/vdeltad-{expanded,control}-seed{1,2}-u500 \
+  --workers 8 --output results/vdeltad-closed-loop-validation
+```
+
+The comparison evaluates `best.pt` and the numbered checkpoints on 40
+closed-loop validation starts. These cross eight off-axis goal bearings
+(22.5° through 337.5° in 45° steps) with five initial heading errors
+(-120°, -60°, 0°, 60°, and 120°). Within each run, selection ranks by total
+arrivals, then by arrivals at the weakest bearing. Remaining ties favor a
+smaller median walked-distance ratio among successful returns, measured
+against the exact-bearing walker on the same starts, then the earlier update.
+
+The two selected checkpoints are evaluated on the original 28-start benchmark
+after ranking. `selection_comparison.csv` compares the picks and their return
+counts. `validation_checkpoint_scores.csv` includes per-bearing results for
+every candidate, and `return_trials.csv` records each individual return.
+
 The [directed contact-mapping walkthrough](docs/vdeltae_contact_audit_walkthrough.md)
 adds a bounded `python -m fly_connectome.vdeltae_contact_audit` workflow. It retains
 raw vDeltaE→hDeltaG contacts, reconciles an explicit standard-confidence subset

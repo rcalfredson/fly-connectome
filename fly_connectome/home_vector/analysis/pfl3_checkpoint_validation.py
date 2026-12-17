@@ -1,0 +1,150 @@
+"""Compare trajectory-loss and closed-loop checkpoint selection on saved runs."""
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor
+import json
+from pathlib import Path
+import re
+from statistics import median
+
+import torch
+
+from ..__main__ import begin, fail, finish
+from ..data import digest, verify_bundle
+from . import pfl3_decoded_return, pfl3_steering
+from .pfl3_decoded_return import load_return_network, return_trials
+from .pfl3_steering import GOAL_BEARINGS, START_ERRORS, WALK_SPEED
+from .reliable_evaluation import csv_rows
+
+
+VALIDATION_BEARINGS = tuple(22.5 + 45 * i for i in range(8))
+VALIDATION_ERRORS = (-120, -60, 0, 60, 120)
+SUITES = {
+    "validation": (VALIDATION_BEARINGS, VALIDATION_ERRORS),
+    "benchmark": (GOAL_BEARINGS, START_ERRORS),
+}
+
+
+def candidates(training, manifest):
+    """Include the trajectory-loss pick and every other saved update."""
+    if manifest["kind"] != "home_vector_training_v1" or manifest["settings"]["benchmark"]:
+        raise ValueError(f"Require a completed training run: {training}")
+    selected = json.loads((training / "metrics.json").read_text())["selected_update"]
+    yield selected, None
+    for name in sorted(manifest["artifacts"]):
+        match = re.fullmatch(r"checkpoint-update-(\d+)\.pt", name)
+        if match is not None and (update := int(match[1])) != selected:
+            yield update, update
+
+
+@torch.inference_mode()
+def evaluate(job):
+    training, update, numbered_checkpoint, suite = job
+    network, circuit, dt, checkpoint = load_return_network(training, numbered_checkpoint)
+    network.eval()
+    if checkpoint["update"] != update:
+        raise ValueError(f"Unexpected checkpoint update for {training}")
+    bearings, errors = SUITES[suite]
+    identities = dict(training=str(training), update=update, suite=suite,
+                      checkpoint_sha256=checkpoint["checkpoint_sha256"])
+    trials = []
+    for bearing, error, walks in return_trials(network, circuit, dt, bearings, errors):
+        reference = walks["exact"][-1]
+        last = walks["decoded"][-1]
+        if not reference["reached_goal"] or reference["time_s"] <= 0:
+            raise ValueError(f"Exact-bearing reference failed at {bearing}°, {error}°.")
+        trials.append(dict(
+            **identities, bearing_deg=bearing, heading_error_deg=error,
+            arrived=bool(last["reached_goal"]),
+            closest_approach_mm=min(row["distance_mm"] for row in walks["decoded"]),
+            distance_walked_mm=last["time_s"] * WALK_SPEED,
+            exact_distance_walked_mm=reference["time_s"] * WALK_SPEED,
+            distance_ratio=last["time_s"] / reference["time_s"],
+        ))
+    by_bearing = {bearing: sum(row["arrived"] for row in trials if row["bearing_deg"] == bearing)
+                  for bearing in bearings}
+    successful = [row["distance_ratio"] for row in trials if row["arrived"]]
+    summary = dict(**identities, arrivals=len(successful), starts=len(trials),
+                   worst_bearing_arrivals=min(by_bearing.values()),
+                   median_success_distance_ratio=median(successful) if successful else None,
+                   **{f"arrivals_{b:g}deg": count for b, count in by_bearing.items()})
+    return summary, trials
+
+
+def rank(row):
+    distance = row["median_success_distance_ratio"]
+    return (-row["arrivals"], -row["worst_bearing_arrivals"],
+            distance if distance is not None else float("inf"), row["update"])
+
+
+def run(trainings, output, workers=1):
+    paths = [Path(path).resolve() for path in trainings]
+    if not paths or len(set(paths)) != len(paths) or workers < 1:
+        raise ValueError("Provide distinct training runs and at least one worker.")
+    hashes = {str(path): digest(path / "manifest.json") for path in paths}
+    options = {path: dict(candidates(path, verify_bundle(path))) for path in paths}
+    jobs = [(path, update, number, "validation") for path, available in options.items()
+            for update, number in available.items()]
+    output, record = begin(
+        output, "home_vector_pfl3_checkpoint_validation_v1",
+        training_manifest_sha256=hashes, suites=SUITES,
+        ranking=["total arrivals descending", "worst-bearing arrivals descending",
+                 "median successful distance ratio ascending", "earlier update"],
+    )
+    record["analysis_sha256"] = {Path(file).name: digest(file) for file in
+                                 (__file__, pfl3_decoded_return.__file__, pfl3_steering.__file__)}
+    torch.set_num_threads(1)
+    try:
+        with ProcessPoolExecutor(max_workers=workers, initializer=torch.set_num_threads, initargs=(1,)) as pool:
+            validation = list(pool.map(evaluate, jobs))
+            winners = {}
+            benchmark_jobs = []
+            for path, available in options.items():
+                loss_pick = next(iter(available))
+                navigation_pick = min((row for row, _ in validation if row["training"] == str(path)),
+                                      key=rank)["update"]
+                winners[path] = {"trajectory_loss": loss_pick, "closed_loop": navigation_pick}
+                benchmark_jobs.extend((path, update, available[update], "benchmark")
+                                      for update in dict.fromkeys(winners[path].values()))
+            benchmark = list(pool.map(evaluate, benchmark_jobs))
+        checks = {(row["training"], row["update"]): row for row, _ in validation}
+        historical = {(row["training"], row["update"]): row for row, _ in benchmark}
+        comparison = []
+        for path, picks in winners.items():
+            for rule, update in picks.items():
+                key = str(path), update
+                val, bench = checks[key], historical[key]
+                if val["checkpoint_sha256"] != bench["checkpoint_sha256"]:
+                    raise ValueError(f"Selection and benchmark used different checkpoints for {path}")
+                comparison.append(dict(
+                    training=str(path), rule=rule, update=update,
+                    validation_arrivals=val["arrivals"], validation_worst_bearing=val["worst_bearing_arrivals"],
+                    **{f"benchmark_{k}": v for k, v in bench.items()
+                       if k == "arrivals" or k.startswith("arrivals_") or k == "median_success_distance_ratio"},
+                ))
+        csv_rows(output / "validation_checkpoint_scores.csv", [row for row, _ in validation])
+        csv_rows(output / "benchmark_checkpoint_scores.csv", [row for row, _ in benchmark])
+        csv_rows(output / "return_trials.csv", [row for _, trials in validation + benchmark for row in trials])
+        csv_rows(output / "selection_comparison.csv", comparison)
+        for path in paths:
+            verify_bundle(path)
+            if digest(path / "manifest.json") != hashes[str(path)]:
+                raise ValueError(f"Training changed during evaluation: {path}")
+        finish(output, record)
+    except Exception as error:
+        fail(output, record, error)
+        raise
+    return comparison
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("training", type=Path, nargs="+")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--workers", type=int, default=1)
+    args = parser.parse_args()
+    print(json.dumps(run(args.training, args.output, args.workers), indent=2))
+
+
+if __name__ == "__main__":
+    main()
