@@ -2,10 +2,11 @@
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from itertools import combinations
 import json
 from pathlib import Path
 import re
-from statistics import median
+from statistics import mean, median
 
 import torch
 
@@ -65,9 +66,11 @@ def evaluate(job):
                   for bearing in bearings}
     ordered_arrivals = sorted(by_bearing.values())
     successful = [row["distance_ratio"] for row in trials if row["arrived"]]
+    failed = [row["closest_approach_mm"] for row in trials if not row["arrived"]]
     summary = dict(**identities, arrivals=len(successful), starts=len(trials),
                    worst_bearing_arrivals=ordered_arrivals[0],
                    weakest_two_bearing_arrivals=sum(ordered_arrivals[:2]),
+                   mean_failed_closest_approach_mm=float(mean(failed)) if failed else None,
                    median_success_distance_ratio=median(successful) if successful else None,
                    **{f"arrivals_{b:g}deg": count for b, count in by_bearing.items()})
     return summary, trials
@@ -82,6 +85,48 @@ def rank(row):
 def rank_bearing_coverage(row):
     total, _, distance, update = rank(row)
     return (-row["weakest_two_bearing_arrivals"], total, distance, update)
+
+
+def rank_closest_approach(row):
+    total, worst_bearing, distance, update = rank(row)
+    closest = row["mean_failed_closest_approach_mm"]
+    return (total, closest if closest is not None else 0., worst_bearing, distance, update)
+
+
+def rank_walked_distance(row):
+    total, worst_bearing, distance, update = rank(row)
+    return total, distance, worst_bearing, update
+
+
+def auxiliary_disagreements(validation):
+    """Compare successful-path lengths on starts completed by both tied checkpoints."""
+    by_group = {}
+    for summary, trials in validation:
+        group = (summary["training"], summary["arrivals"])
+        by_group.setdefault(group, []).append((summary, trials))
+    for (training, arrivals), cases in by_group.items():
+        for first, second in combinations(cases, 2):
+            closest, other = sorted((first, second), key=lambda case: rank_closest_approach(case[0]))
+            if rank_walked_distance(closest[0]) < rank_walked_distance(other[0]):
+                continue
+            closest_score, closest_trials = closest
+            distance_score, distance_trials = other
+            shared_differences = [
+                a["distance_ratio"] - b["distance_ratio"]
+                for a, b in zip(closest_trials, distance_trials, strict=True)
+                if a["arrived"] and b["arrived"]
+            ]
+            yield dict(
+                training=training, arrivals=arrivals,
+                closest_approach_pick=closest_score["update"], walked_distance_pick=distance_score["update"],
+                closest_pick_mean_failed_mm=closest_score["mean_failed_closest_approach_mm"],
+                distance_pick_mean_failed_mm=distance_score["mean_failed_closest_approach_mm"],
+                closest_pick_median_success_ratio=closest_score["median_success_distance_ratio"],
+                distance_pick_median_success_ratio=distance_score["median_success_distance_ratio"],
+                shared_successes=len(shared_differences),
+                median_shared_success_ratio_difference=(median(shared_differences)
+                                                        if shared_differences else None),
+            )
 
 
 def run(trainings, output, workers=1, validation_grid="standard"):
@@ -104,6 +149,11 @@ def run(trainings, output, workers=1, validation_grid="standard"):
         bearing_coverage_ranking=["sum of arrivals at the two weakest bearings descending",
                                   "total arrivals descending",
                                   "median successful distance ratio ascending", "earlier update"],
+        closest_approach_ranking=["total arrivals descending", "mean closest approach on failed returns ascending",
+                                  "worst-bearing arrivals descending",
+                                  "median successful distance ratio ascending", "earlier update"],
+        walked_distance_ranking=["total arrivals descending", "median successful distance ratio ascending",
+                                 "worst-bearing arrivals descending", "earlier update"],
     )
     record["analysis_sha256"] = {Path(file).name: digest(file) for file in
                                  (__file__, pfl3_decoded_return.__file__, pfl3_steering.__file__)}
@@ -120,6 +170,8 @@ def run(trainings, output, workers=1, validation_grid="standard"):
                     "trajectory_loss": loss_pick,
                     "closed_loop": min(scores, key=rank)["update"],
                     "bearing_coverage": min(scores, key=rank_bearing_coverage)["update"],
+                    "closest_approach": min(scores, key=rank_closest_approach)["update"],
+                    "walked_distance": min(scores, key=rank_walked_distance)["update"],
                 }
                 benchmark_jobs.extend((path, update, available[update], "benchmark", suites["benchmark"])
                                       for update in dict.fromkeys(winners[path].values()))
@@ -137,13 +189,16 @@ def run(trainings, output, workers=1, validation_grid="standard"):
                     training=str(path), rule=rule, update=update,
                     validation_arrivals=val["arrivals"], validation_worst_bearing=val["worst_bearing_arrivals"],
                     validation_weakest_two_bearings=val["weakest_two_bearing_arrivals"],
+                    validation_mean_failed_closest_approach_mm=val["mean_failed_closest_approach_mm"],
                     **{f"benchmark_{k}": v for k, v in bench.items()
-                       if k == "arrivals" or k.startswith("arrivals_") or k == "median_success_distance_ratio"},
+                       if k == "arrivals" or k.startswith("arrivals_")
+                       or k in ("median_success_distance_ratio", "mean_failed_closest_approach_mm")},
                 ))
         csv_rows(output / "validation_checkpoint_scores.csv", [row for row, _ in validation])
         csv_rows(output / "benchmark_checkpoint_scores.csv", [row for row, _ in benchmark])
         csv_rows(output / "return_trials.csv", [row for _, trials in validation + benchmark for row in trials])
         csv_rows(output / "selection_comparison.csv", comparison)
+        csv_rows(output / "auxiliary_rule_disagreements.csv", list(auxiliary_disagreements(validation)))
         for path in paths:
             verify_bundle(path)
             if digest(path / "manifest.json") != hashes[str(path)]:

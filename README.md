@@ -1570,14 +1570,23 @@ closed-loop validation starts. These cross eight off-axis goal bearings
 (-120°, -60°, 0°, 60°, and 120°). The `closed_loop` rule ranks by total
 arrivals, then by arrivals at the weakest bearing. The `bearing_coverage` rule
 ranks by the sum of arrivals at the two weakest bearings, then by total
-arrivals. Both break remaining ties by the median successful walked-distance
-ratio to the exact-bearing walker on those same starts, then the earlier update.
+arrivals. The `closest_approach` rule ranks by total arrivals, then by the
+mean closest distance to the goal across failed returns, then by arrivals at
+the weakest bearing. These three rules then use the median successful
+walked-distance ratio to the exact-bearing walker. The `walked_distance` rule
+uses that ratio immediately after total arrivals, followed by arrivals at
+the weakest bearing. All rules break remaining ties by the earlier update.
 
-The trajectory-loss pick and the two closed-loop picks are evaluated on the
+The trajectory-loss pick and the closed-loop picks are evaluated on the
 original 28-start benchmark after ranking. `selection_comparison.csv` compares
 the picks and their return counts. `validation_checkpoint_scores.csv` includes
 per-bearing results for every candidate, and `return_trials.csv` records each
 individual return.
+
+When the closest-approach and walked-distance rules disagree on an equal-count
+pair, `auxiliary_rule_disagreements.csv` reports both picks and their common
+successful starts. A positive paired median difference means the
+walked-distance pick had shorter normalized paths on those shared starts.
 
 Add `--validation-grid dense` to repeat the comparison on 80 starts. This keeps
 the eight original validation bearings and interleaves eight more, from 5.625°

@@ -22,6 +22,10 @@ CONFIRMATION_STARTS = (
 RULES = ("trajectory_loss", "closed_loop", "bearing_coverage")
 
 
+def selection_rules(settings):
+    return (*RULES, *(rule for rule in ("closest_approach", "walked_distance") if f"{rule}_ranking" in settings))
+
+
 def read_csv(path):
     with path.open(newline="") as stream:
         return list(csv.DictReader(stream))
@@ -49,7 +53,8 @@ def read_selection(path, manifest, grid):
         if key in picks:
             raise ValueError(f"Repeated selection in {path}: {key}")
         picks[key] = (update, computations[row["training"], update])
-    expected = {(training, rule) for training in settings["training_manifest_sha256"] for rule in RULES}
+    expected = {(training, rule) for training in settings["training_manifest_sha256"]
+                for rule in selection_rules(settings)}
     if set(picks) != expected:
         raise ValueError(f"Expected one pick per run and rule in {path}")
     return picks
@@ -64,6 +69,9 @@ def run(standard, dense, output, workers=1):
     training_hashes = manifests["standard"]["settings"]["training_manifest_sha256"]
     if training_hashes != manifests["dense"]["settings"]["training_manifest_sha256"]:
         raise ValueError("Standard and dense selections must cover identical training bundles.")
+    rules = selection_rules(manifests["standard"]["settings"])
+    if rules != selection_rules(manifests["dense"]["settings"]):
+        raise ValueError("Standard and dense selections must use the same ranking rules.")
     picks = {grid: read_selection(path, manifests[grid], grid) for grid, path in sources.items()}
     expected_checkpoints = {}
     for grid_picks in picks.values():
@@ -100,7 +108,7 @@ def run(standard, dense, output, workers=1):
                 raise ValueError(f"Confirmation used a different checkpoint from selection: {key}")
         comparison = []
         for training in training_hashes:
-            for rule in RULES:
+            for rule in rules:
                 row = dict(training=training, rule=rule)
                 for grid in sources:
                     update, _ = picks[grid][training, rule]
