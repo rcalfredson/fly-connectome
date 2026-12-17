@@ -15,6 +15,7 @@ from .hdeltac import PAIR, contact_matrix
 BASE_TYPES = (*TYPES, "hDeltaC")
 POPULATION = "vDeltaF"
 EXTENSION_SIZES = {"vDeltaF": 18, "vDeltaG": 18, "vDeltaD": 21, "hDeltaF": 8, "hDeltaJ": 31}
+HDELTA_CANDIDATES = ("hDeltaF", "hDeltaJ")
 CONTACT_COLUMNS = [*PAIR, "weight"]
 
 
@@ -46,12 +47,13 @@ def validate_contacts(base, ids, incoming, outgoing):
     contact_matrix(outgoing, ids, base.dynamic_ids)
 
 
-def projection_rows(base, ids, incoming, outgoing, population):
-    body_types = dict(zip(base.input_ids + base.dynamic_ids + ids,
-                          base.input_types + base.dynamic_types + [population] * len(ids)))
+def projection_rows(base, populations, incoming, outgoing):
+    body_types = dict(zip(base.input_ids + base.dynamic_ids, base.input_types + base.dynamic_types, strict=True))
+    body_types.update((body, population) for population, ids in populations.items() for body in ids)
+    source_types = (*dict.fromkeys(base.input_types), *base.population_types, *populations)
     for edges, projections in (
-        (incoming, [(t, population) for t in (*dict.fromkeys(base.input_types), *base.population_types, population)]),
-        (outgoing, [(population, t) for t in base.population_types]),
+        (incoming, [(source, target) for target in populations for source in source_types]),
+        (outgoing, [(source, target) for source in populations for target in base.population_types]),
     ):
         sources = edges.bodyId_pre.map(body_types)
         targets = edges.bodyId_post.map(body_types)
@@ -78,7 +80,7 @@ def load_anatomy(base, snapshot, anatomy, population):
     incoming = pd.read_csv(anatomy / "incoming_connections.csv")
     outgoing = pd.read_csv(anatomy / "outgoing_connections.csv")
     validate_contacts(base, ids, incoming, outgoing)
-    projections = list(projection_rows(base, ids, incoming, outgoing, population))
+    projections = list(projection_rows(base, {population: ids}, incoming, outgoing))
     if [row for row, _ in projections] != manifest["summary"]:
         raise ValueError("Projection summaries disagree with the saved contacts.")
     verify_bundle(anatomy)
@@ -90,18 +92,24 @@ def load_anatomy(base, snapshot, anatomy, population):
 def extend(base, provenance, anatomy, population=POPULATION, source_sha=None):
     """Verify the source bundle and append measured edges using the original normalization."""
     anatomy = Path(anatomy)
-    from_recurrent_audit = population in ("hDeltaF", "hDeltaJ")
+    requested = (population,) if isinstance(population, str) else tuple(population)
+    from_recurrent_audit = requested in (("hDeltaF",), ("hDeltaJ",), HDELTA_CANDIDATES)
     if from_recurrent_audit:
         from .hdelta_recurrent_audit import load_candidate_anatomy
 
-        ids, projections, manifest, manifest_sha = load_candidate_anatomy(
-            base, provenance["snapshot"], anatomy, source_sha, population,
+        populations, projections, manifest, manifest_sha = load_candidate_anatomy(
+            base, provenance["snapshot"], anatomy, source_sha, requested,
         )
     else:
+        if len(requested) != 1:
+            raise ValueError("Only audited hDeltaF and hDeltaJ may be appended together.")
+        population, = requested
         ids, projections, manifest, manifest_sha = load_anatomy(base, provenance["snapshot"], anatomy, population)
+        populations = {population: ids}
     result = copy.deepcopy(base.as_dict())
-    result["dynamic_ids"].extend(ids)
-    result["dynamic_types"].extend([population] * len(ids))
+    for population, ids in populations.items():
+        result["dynamic_ids"].extend(ids)
+        result["dynamic_types"].extend([population] * len(ids))
     pre = {body: i for i, body in enumerate(result["input_ids"] + result["dynamic_ids"])}
     post = {body: i for i, body in enumerate(result["dynamic_ids"])}
     provenance = copy.deepcopy(provenance)
@@ -111,7 +119,7 @@ def extend(base, provenance, anatomy, population=POPULATION, source_sha=None):
         if from_recurrent_audit:
             source_file = "candidate_contacts.csv"
         else:
-            source_file = "incoming_connections.csv" if target == population else "outgoing_connections.csv"
+            source_file = "incoming_connections.csv" if target in populations else "outgoing_connections.csv"
         for edge in edges.itertuples(index=False):
             result["edges"].append(dict(pre=pre[edge.bodyId_pre], post=post[edge.bodyId_post],
                                         contacts=int(edge.weight), denominator=denominator,
@@ -123,8 +131,8 @@ def extend(base, provenance, anatomy, population=POPULATION, source_sha=None):
         str((anatomy / name).resolve()): value for name, value in manifest["artifacts"].items()
     })
     provenance["source_sha256"][str((anatomy / "manifest.json").resolve())] = manifest_sha
-    provenance.update(circuit_variant=f"{provenance['circuit_variant']}_{population.lower()}",
-                      added_types=[*provenance["added_types"], population])
+    variant = "_".join((provenance["circuit_variant"], *(kind.lower() for kind in populations)))
+    provenance.update(circuit_variant=variant, added_types=[*provenance["added_types"], *populations])
     return Circuit(**result), provenance
 
 
@@ -186,7 +194,7 @@ ORDER BY bodyId_pre, bodyId_post"""
         overlapping = outgoing.loc[outgoing.bodyId_post.isin(surveyed)]
         pd.testing.assert_frame_equal(contact_matrix(overlapping, ids, surveyed),
                                       contact_matrix(prior, ids, surveyed))
-        record["summary"] = [row for row, _ in projection_rows(base, ids, incoming, outgoing, population)]
+        record["summary"] = [row for row, _ in projection_rows(base, {population: ids}, incoming, outgoing)]
         record["dataset_metadata"] = meta
         match_metadata(fetch_meta(client=client), meta)
         verify_bundle(outgoing_census)

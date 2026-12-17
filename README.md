@@ -1613,6 +1613,22 @@ within hDeltaJ. The prepared bundle supports the same selected-checkpoint
 warm start, with hDeltaJ outputs to existing cells and decoder columns
 initialized at zero.
 
+### Prepare the circuit with hDeltaF and hDeltaJ together
+
+```bash
+python -m fly_connectome.home_vector prepare-hdeltaf-hdeltaj \
+  results/cx-home-vector-vdeltad-data-20261216 \
+  --anatomy results/hdeltaj-hdeltaf-recurrent-audit-20261217 \
+  --output results/cx-home-vector-hdeltaf-hdeltaj-data
+```
+
+The combined arm uses the same audited vDeltaD parent and includes the
+connections between hDeltaF and hDeltaJ. At a given seed, projections shared
+with either individual arm have the same initialization and edge prior.
+Connections between the two added types get their own reproducible draws.
+With `--initialize-from-selected`, outputs to existing cells and decoder
+weights from both added populations start at zero.
+
 ### Compare checkpoint selection rules for PFL3 returns
 
 ```bash

@@ -8,7 +8,7 @@ import pandas as pd
 
 from .data import Circuit, digest, verify_bundle, write_json
 from .hdeltac import PAIR, contact_matrix
-from .vdeltaf import EXTENSION_SIZES
+from .vdeltaf import EXTENSION_SIZES, HDELTA_CANDIDATES
 
 
 PFN_TYPES = ("PFNd", "PFNv")
@@ -141,13 +141,14 @@ def initialize_from_selected(network, circuit, prepared, training, dt):
         raise ValueError("The prepared arm must preserve all original neurons, inputs, and edges.")
     new_types = circuit.dynamic_types[old_size:]
     if new_types:
-        population = new_types[0]
-        parent_population = WARM_START_PARENTS.get(population)
-        if (population not in WARM_START_PARENTS
-                or new_types != [population] * EXTENSION_SIZES[population]
-                or population in base_circuit.population_types
-                or circuit.population_types != (*base_circuit.population_types, population)
-                or (parent_population is not None and parent_population not in base_circuit.population_types)):
+        populations = tuple(dict.fromkeys(new_types))
+        if ((len(populations) > 1 and populations != HDELTA_CANDIDATES)
+                or any(kind not in WARM_START_PARENTS or kind in base_circuit.population_types
+                       or (WARM_START_PARENTS[kind] is not None
+                           and WARM_START_PARENTS[kind] not in base_circuit.population_types)
+                       for kind in populations)
+                or circuit.population_types != (*base_circuit.population_types, *populations)
+                or new_types != [kind for kind in populations for _ in range(EXTENSION_SIZES[kind])]):
             raise ValueError("Require a full approved population extension of the matching parent circuit.")
     new_edges = circuit.edges[shared:]
     input_count = len(circuit.input_ids)

@@ -484,15 +484,17 @@ def main(argv=None):
     pfn.add_argument("--census", required=True, help="Verified incoming-contact census")
     pfn.add_argument("--output", required=True)
     pfn.set_defaults(action=prepare_pfn_hdeltag)
-    for population, parent in (
-        ("vDeltaG", "vDeltaF"), ("vDeltaD", "vDeltaG"), ("hDeltaF", "vDeltaD"), ("hDeltaJ", "vDeltaD"),
+    for populations, parent in (
+        (("vDeltaG",), "vDeltaF"), (("vDeltaD",), "vDeltaG"),
+        (("hDeltaF",), "vDeltaD"), (("hDeltaJ",), "vDeltaD"), (("hDeltaF", "hDeltaJ"), "vDeltaD"),
     ):
-        extension = sub.add_parser(f"prepare-{population.lower()}",
-                                   help=f"Append verified {population} neurons and connections")
+        name = "-".join(kind.lower() for kind in populations)
+        description = " and ".join(populations)
+        extension = sub.add_parser(f"prepare-{name}", help=f"Append verified {description} neurons and connections")
         extension.add_argument("source", help=f"Prepared {parent} home-vector bundle")
-        extension.add_argument("--anatomy", required=True, help=f"Verified {population} anatomy bundle")
+        extension.add_argument("--anatomy", required=True, help=f"Verified {description} anatomy bundle")
         extension.add_argument("--output", required=True)
-        extension.set_defaults(action=prepare_population, population=population)
+        extension.set_defaults(action=prepare_population, population=populations)
     ridge = sub.add_parser("baselines")
     ridge.add_argument("source")
     ridge.add_argument("--output", required=True)
