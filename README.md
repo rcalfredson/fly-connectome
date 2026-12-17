@@ -1536,6 +1536,30 @@ reciprocal pair contributes one directed entry in each direction. The circuit
 boundary includes the clamped PFNd/PFNv inputs and dynamic cells in the prepared
 circuit, plus the measured connections touching the 21 vDeltaD cells.
 
+### Survey hDeltaF and hDeltaJ recurrent routes
+
+```bash
+python -m fly_connectome.home_vector.hdelta_recurrent_audit \
+  --source results/cx-home-vector-vdeltad-data-20261216 \
+  --census results/cx-additional-input-census-20261111 \
+  --output results/hdeltaj-hdeltaf-recurrent-audit
+```
+
+The survey retrieves both exact cell types and their directed contacts within
+the prepared vDeltaD circuit boundary. That boundary includes clamped PFNd/PFNv
+as sources and both candidates as possible partners. Outputs to the original
+65 dynamic cells are checked against the saved census by body pair.
+`projection_counts.csv` shows input, output, and reciprocal pair counts.
+`cell_routes.csv` lists two-edge paths between hDeltaC and vDeltaE in both
+directions through the same hDeltaF or hDeltaJ body. The survey flags a
+three-edge cycle when the prepared circuit contains an edge from the last
+cell back to the first cell. `route_summary.csv` counts those paths, cycles,
+and the distinct endpoint pairs they join.
+
+For an offline rerun, add `--contacts-from results/hdeltaj-hdeltaf-recurrent-audit`
+and choose a fresh output directory. The survey uses anatomical contact counts
+and leaves the prepared circuit untouched.
+
 ### Train the circuit with vDeltaD
 
 `prepare-vdeltad` appends the audited population and copies the parent circuit's
