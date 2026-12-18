@@ -1261,6 +1261,29 @@ the exact, hΔG, and whole-network vector differences and errors. The plot
 shows vector RMSE across the four test headings with individual errors in
 faint lines. `calibration.json` records the anchors and fitted transform.
 
+### Survey the anatomical PFL3 steering circuit
+
+```bash
+python -m fly_connectome.home_vector.pfl3_anatomy \
+  results/cx-home-vector-vdeltai_b-data-20261218 \
+  --output results/pfl3-anatomy
+```
+
+The survey verifies the prepared circuit's MaleCNS snapshot and retrieves
+EPG, EPGt, Delta7, FC2A/B/C and PFL3 annotations, all incoming Segment contacts
+onto FC2 and PFL3, and all outgoing PFL3 contacts. It checks incoming contact
+totals against the annotated postsynaptic counts. The output tables include
+PFL3 bridge and fan-shaped body annotations, LAL output laterality derived
+from regional contact counts, FC2 and EPG column annotations, body-level
+input matrices, and input counts by projection and region. The home-vector
+circuit's body IDs identify its direct projections and two-edge routes
+through FC2 to PFL3. Anatomical column labels do not yet assign functional
+angles; synaptic counts do not determine physiological strengths.
+
+To regenerate the analysis without querying neuPrint, use
+`--contacts-from results/pfl3-anatomy-live-20261218` with a fresh output
+directory. The saved survey's body-level contacts are verified first.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
