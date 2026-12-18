@@ -271,9 +271,11 @@ def target_scale(records, dt):
     return scale
 
 
-def rewire(circuit, seed, swaps_per_edge=5, *, start_edge=0):
-    """Rewire directed blocks in an edge suffix, keeping self-connection endpoints fixed."""
+def rewire(circuit, seed, swaps_per_edge=5, *, start_edge=0, mode="both"):
+    """Randomize endpoints, contact counts, or both within each directed block."""
     import copy
+    if mode not in ("contacts", "endpoints", "both"):
+        raise ValueError(f"Unknown rewiring mode: {mode}.")
     if not 0 <= start_edge <= len(circuit.edges):
         raise ValueError("Rewiring start must fall within the circuit edge list.")
     other = copy.deepcopy(circuit)
@@ -302,9 +304,16 @@ def rewire(circuit, seed, swaps_per_edge=5, *, start_edge=0):
             a["post"], b["post"] = b["post"], a["post"]
             pairs.update([new_a, new_b])
             accepted += 1
+        # Draw both randomizations in every mode so the same seed gives paired
+        # endpoint swaps and contact permutations in the factorial comparison.
         counts = rng.permutation([other.edges[n]["contacts"] for n in positions])
         for n, count in zip(positions, counts):
-            other.edges[n]["contacts"] = int(count)
+            if mode != "endpoints":
+                other.edges[n]["contacts"] = int(count)
+            if mode == "contacts":
+                other.edges[n]["post"] = circuit.edges[n]["post"]
+        if mode == "contacts":
+            attempted = accepted = 0
         retained = sum((other.edges[n]["pre"], other.edges[n]["post"]) in original for n in positions)
         diagnostics.append(dict(block=list(block), attempted=attempted, accepted=accepted,
                                 retained_fraction=retained / len(positions)))

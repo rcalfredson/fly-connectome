@@ -1664,7 +1664,7 @@ use `--initialize-from-selected results/hdelta-comparison-both-seed2-u500`
 and `--initialization-checkpoint-update 375`. The latter selects a verified
 numbered checkpoint and defaults to the training run's `best.pt` when omitted.
 
-### Prepare rewired controls for the combined hDelta expansion
+### Prepare rewired controls for audited circuit expansions
 
 ```bash
 python -m fly_connectome.home_vector.extension_rewire \
@@ -1686,6 +1686,33 @@ Pass the prepared bundle to `train` with the same
 `--initialize-from-selected`, training seed, and checkpoint schedule as the
 anatomical arm. Apply rewiring during preparation only. Use a separate
 `extension_rewire --seed` for each wiring replicate.
+
+For the vDeltaI_b expansion, the combined hDeltaF/hDeltaJ circuit is the
+fixed parent. Prepare the three randomized arms using the same wiring seed:
+
+```bash
+for mode in contacts endpoints both; do
+  python -m fly_connectome.home_vector.extension_rewire \
+    results/cx-home-vector-vdeltai_b-data-20261218 \
+    --seed 101 --mode "$mode" \
+    --output "results/cx-home-vector-vdeltai_b-rewire-${mode}-101-data"
+done
+```
+
+`contacts` permutes contact counts among the original connections in each
+appended projection. `endpoints` swaps postsynaptic endpoints while keeping
+each source edge's contact count attached to that edge. `both` applies both
+operations and is the default used by the earlier combined hDelta controls.
+The same seed gives the same endpoint swaps and contact permutation in the
+individual and combined modes. All three preserve the parent circuit, cell
+identities, per-projection in- and out-degrees, contact-count distributions,
+normalization, and self-connection endpoints. Incoming contact totals for
+individual cells can change even under endpoint-only randomization.
+
+Train each randomized arm with the same seed and schedule as the corresponding
+anatomical and unexpanded controls, using the combined parent checkpoint at
+update 375 as described above. Keep the wiring seed fixed across training
+seeds to distinguish training variability from wiring variability.
 
 ### Compare checkpoint selection rules for PFL3 returns
 

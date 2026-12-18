@@ -129,3 +129,14 @@ def test_rewire_preserves_blockwise_degrees_counts_and_selfloops():
     assert old_tail != new_tail
     for field in ("pre", "post", "contacts", "denominator"):
         assert Counter(e[field] for e in old_tail) == Counter(e[field] for e in new_tail)
+
+    contacts, _ = rewire(original, 42, start_edge=first_rewired, mode="contacts")
+    endpoints, _ = rewire(original, 42, start_edge=first_rewired, mode="endpoints")
+    for index, (old, both, shuffled, swapped) in enumerate(zip(
+            original.edges, scoped.edges, contacts.edges, endpoints.edges, strict=True)):
+        assert shuffled == dict(old, contacts=both["contacts"])
+        assert swapped == dict(old, post=both["post"])
+        if index < first_rewired:
+            assert old == both == shuffled == swapped
+    assert contacts.edges != original.edges
+    assert endpoints.edges != original.edges
