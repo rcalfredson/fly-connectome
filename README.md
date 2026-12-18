@@ -1646,6 +1646,24 @@ Connections between the two added types get their own reproducible draws.
 With `--initialize-from-selected`, outputs to existing cells and decoder
 weights from both added populations start at zero.
 
+### Prepare the circuit with vDeltaI_b
+
+```bash
+python -m fly_connectome.home_vector prepare-vdeltai_b \
+  results/cx-home-vector-hdeltaf-hdeltaj-data-20261217 \
+  --anatomy results/vdeltai_b-recurrent-audit-20261218 \
+  --output results/cx-home-vector-vdeltai_b-data
+```
+
+This appends all 20 audited vDeltaI_b cells and their measured connections
+to the combined hDeltaF/hDeltaJ parent. Standard warm-start initialization
+lets the new population respond to its inputs and recurrent connections,
+with its effects on the existing cells and decoded output initially zero.
+To fine-tune both arms from the previously evaluated closed-loop checkpoint,
+use `--initialize-from-selected results/hdelta-comparison-both-seed2-u500`
+and `--initialization-checkpoint-update 375`. The latter selects a verified
+numbered checkpoint and defaults to the training run's `best.pt` when omitted.
+
 ### Prepare rewired controls for the combined hDelta expansion
 
 ```bash

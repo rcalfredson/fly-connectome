@@ -40,17 +40,25 @@ def candidate_ids(circuit, neurons, candidates=CANDIDATES):
 
 def load_candidate_anatomy(base, snapshot, anatomy, source_sha, populations):
     """Read selected candidate projections from a survey of the exact parent circuit."""
+    if populations == ("vDeltaI_b",):
+        surveyed = populations
+        kind = "home_vector_vdeltai_b_recurrent_audit_v1"
+        parents = ("vDeltaD", *HDELTA_CANDIDATES)
+    else:
+        surveyed = CANDIDATES
+        kind = "home_vector_hdelta_recurrent_audit_v1"
+        parents = ("vDeltaD",)
     manifest_sha = digest(anatomy / "manifest.json")
     manifest = verify_bundle(anatomy)
     required = {"candidate_neurons.csv", "candidate_contacts.csv"}
-    if ("vDeltaD" not in base.population_types or not source_sha
-            or manifest["kind"] != "home_vector_hdelta_recurrent_audit_v1"
+    if (not set(populations).issubset(surveyed) or not set(parents).issubset(base.population_types)
+            or not source_sha or manifest["kind"] != kind
             or manifest["snapshot"] != list(snapshot)
             or manifest["settings"]["source_manifest_sha256"] != source_sha
             or not required <= manifest["artifacts"].keys()):
-        raise ValueError("Require the hDeltaF/hDeltaJ survey of this prepared vDeltaD circuit and snapshot.")
+        raise ValueError("Require the matching recurrent survey of this prepared circuit and snapshot.")
     neurons = pd.read_csv(anatomy / "candidate_neurons.csv")
-    candidate_ids(base, neurons)
+    candidate_ids(base, neurons, surveyed)
     selected = {kind: population_ids(base, neurons.loc[neurons.type.eq(kind)], kind) for kind in populations}
     ids = [body for members in selected.values() for body in members]
     edges = pd.read_csv(anatomy / "candidate_contacts.csv")

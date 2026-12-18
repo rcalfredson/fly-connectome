@@ -8,11 +8,15 @@ import pandas as pd
 
 from .data import Circuit, digest, verify_bundle, write_json
 from .hdeltac import PAIR, contact_matrix
+from .resume import scheduled_checkpoint_name
 from .vdeltaf import EXTENSION_SIZES, HDELTA_CANDIDATES
 
 
 PFN_TYPES = ("PFNd", "PFNv")
-WARM_START_PARENTS = {"vDeltaG": None, "vDeltaD": "vDeltaG", "hDeltaF": "vDeltaD", "hDeltaJ": "vDeltaD"}
+WARM_START_PARENTS = {
+    "vDeltaG": (), "vDeltaD": ("vDeltaG",), "hDeltaF": ("vDeltaD",), "hDeltaJ": ("vDeltaD",),
+    "vDeltaI_b": ("vDeltaD", *HDELTA_CANDIDATES),
+}
 TARGET = "hDeltaG"
 
 
@@ -112,16 +116,19 @@ def prepare(source, census, output):
     return dict(output=str(output), added_edges=len(edges), edges=len(expanded.edges))
 
 
-def initialize_from_selected(network, circuit, prepared, training, dt):
+def initialize_from_selected(network, circuit, prepared, training, dt, checkpoint_update=None):
     """Warm-start an unchanged circuit or an approved append-only extension."""
     import torch
 
     training = Path(training).resolve()
+    if checkpoint_update is not None and (type(checkpoint_update) is not int or checkpoint_update < 1):
+        raise ValueError("Initialization checkpoint update must be a positive integer.")
+    name = "best.pt" if checkpoint_update is None else scheduled_checkpoint_name(checkpoint_update)
     manifest_sha = digest(training / "manifest.json")
     manifest = verify_bundle(training)
     if (manifest["kind"] != "home_vector_training_v1" or manifest["settings"]["benchmark"]
-            or not manifest["settings"]["recurrence"] or "best.pt" not in manifest["artifacts"]):
-        raise ValueError("Require a selected recurrent home-vector checkpoint.")
+            or not manifest["settings"]["recurrence"] or name not in manifest["artifacts"]):
+        raise ValueError(f"Require verified recurrent home-vector checkpoint {name}.")
     parent = Path(manifest["settings"]["source"])
     old_task = verify_bundle(parent)
     new_task = verify_bundle(prepared)
@@ -144,8 +151,7 @@ def initialize_from_selected(network, circuit, prepared, training, dt):
         populations = tuple(dict.fromkeys(new_types))
         if ((len(populations) > 1 and populations != HDELTA_CANDIDATES)
                 or any(kind not in WARM_START_PARENTS or kind in base_circuit.population_types
-                       or (WARM_START_PARENTS[kind] is not None
-                           and WARM_START_PARENTS[kind] not in base_circuit.population_types)
+                       or not set(WARM_START_PARENTS[kind]).issubset(base_circuit.population_types)
                        for kind in populations)
                 or circuit.population_types != (*base_circuit.population_types, *populations)
                 or new_types != [kind for kind in populations for _ in range(EXTENSION_SIZES[kind])]):
@@ -165,8 +171,10 @@ def initialize_from_selected(network, circuit, prepared, training, dt):
     config = json.loads((training / "training_config.json").read_text())
     if config["dt_s"] != dt:
         raise ValueError("The checkpoint timestep must match the prepared task.")
-    path = training / "best.pt"
+    path = training / name
     checkpoint = torch.load(path, weights_only=False, map_location="cpu")
+    if checkpoint_update is not None and checkpoint["update"] != checkpoint_update:
+        raise ValueError("Initialization checkpoint update differs from the requested update.")
     state = checkpoint["model"]
     with torch.no_grad():
         network.a[:shared].copy_(state["a"])

@@ -14,7 +14,9 @@ from .hdeltac import PAIR, contact_matrix
 
 BASE_TYPES = (*TYPES, "hDeltaC")
 POPULATION = "vDeltaF"
-EXTENSION_SIZES = {"vDeltaF": 18, "vDeltaG": 18, "vDeltaD": 21, "hDeltaF": 8, "hDeltaJ": 31}
+EXTENSION_SIZES = {
+    "vDeltaF": 18, "vDeltaG": 18, "vDeltaD": 21, "hDeltaF": 8, "hDeltaJ": 31, "vDeltaI_b": 20,
+}
 HDELTA_CANDIDATES = ("hDeltaF", "hDeltaJ")
 CONTACT_COLUMNS = [*PAIR, "weight"]
 
@@ -93,7 +95,7 @@ def extend(base, provenance, anatomy, population=POPULATION, source_sha=None):
     """Verify the source bundle and append measured edges using the original normalization."""
     anatomy = Path(anatomy)
     requested = (population,) if isinstance(population, str) else tuple(population)
-    from_recurrent_audit = requested in (("hDeltaF",), ("hDeltaJ",), HDELTA_CANDIDATES)
+    from_recurrent_audit = requested in (("hDeltaF",), ("hDeltaJ",), HDELTA_CANDIDATES, ("vDeltaI_b",))
     if from_recurrent_audit:
         from .hdelta_recurrent_audit import load_candidate_anatomy
 

@@ -293,6 +293,9 @@ def train(args):
     initialization = {}
     original = getattr(args, "initialize_from_original", None)
     selected = getattr(args, "initialize_from_selected", None)
+    selected_update = getattr(args, "initialization_checkpoint_update", None)
+    if selected_update is not None and not selected:
+        raise ValueError("--initialization-checkpoint-update requires --initialize-from-selected.")
     if original and selected:
         raise ValueError("Choose one initialization checkpoint.")
     if original or selected:
@@ -303,7 +306,7 @@ def train(args):
         initialization = initialize_from_original(network, circuit, original, task["dt_s"])
     if selected:
         from .pfn_hdeltag import initialize_from_selected
-        initialization = initialize_from_selected(network, circuit, args.source, selected, task["dt_s"])
+        initialization = initialize_from_selected(network, circuit, args.source, selected, task["dt_s"], selected_update)
     if compile_block:
         network.compile_recurrence(compile_block)
     optimizer = torch.optim.Adam(network.parameters(), lr=.001)
@@ -487,6 +490,7 @@ def main(argv=None):
     for populations, parent in (
         (("vDeltaG",), "vDeltaF"), (("vDeltaD",), "vDeltaG"),
         (("hDeltaF",), "vDeltaD"), (("hDeltaJ",), "vDeltaD"), (("hDeltaF", "hDeltaJ"), "vDeltaD"),
+        (("vDeltaI_b",), "hDeltaF/hDeltaJ"),
     ):
         name = "-".join(kind.lower() for kind in populations)
         description = " and ".join(populations)
@@ -511,6 +515,8 @@ def main(argv=None):
                        help="Start a fresh optimizer from the selected original checkpoint of a paired sugar run")
     start.add_argument("--initialize-from-selected",
                        help="Start a fresh optimizer from best.pt with an optional circuit extension")
+    fit.add_argument("--initialization-checkpoint-update", type=int,
+                     help="Use this numbered checkpoint instead of best.pt with --initialize-from-selected")
     fit.add_argument("--updates", type=int, default=2000,
                      help="Optimizer updates to run now (additional updates when resuming)")
     fit.add_argument("--batch-size", type=int, default=8)
