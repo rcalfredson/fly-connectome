@@ -120,3 +120,12 @@ def test_rewire_preserves_blockwise_degrees_counts_and_selfloops():
     assert len({(e["pre"], e["post"]) for e in other.edges}) == len(edges)
     assert diagnostics[0]["accepted"] > 0
     assert diagnostics[0]["retained_fraction"] < 1
+
+    # The same block can straddle the preserved prefix in a scoped rewire.
+    first_rewired = 4
+    scoped, _ = rewire(original, 42, start_edge=first_rewired)
+    assert scoped.edges[:first_rewired] == saved["edges"][:first_rewired]
+    old_tail, new_tail = edges[first_rewired:], scoped.edges[first_rewired:]
+    assert old_tail != new_tail
+    for field in ("pre", "post", "contacts", "denominator"):
+        assert Counter(e[field] for e in old_tail) == Counter(e[field] for e in new_tail)

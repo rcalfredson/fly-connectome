@@ -271,14 +271,16 @@ def target_scale(records, dt):
     return scale
 
 
-def rewire(circuit, seed, swaps_per_edge=5):
-    """Directed blockwise degree null; self loops fixed, count multiset shuffled."""
+def rewire(circuit, seed, swaps_per_edge=5, *, start_edge=0):
+    """Rewire directed blocks in an edge suffix, keeping self-connection endpoints fixed."""
     import copy
+    if not 0 <= start_edge <= len(circuit.edges):
+        raise ValueError("Rewiring start must fall within the circuit edge list.")
     other = copy.deepcopy(circuit)
     rng, offset = np.random.default_rng(seed), len(circuit.input_ids)
     diagnostics = []
     blocks = {}
-    for n, e in enumerate(other.edges):
+    for n, e in enumerate(other.edges[start_edge:], start_edge):
         blocks.setdefault((e["source_type"], e["target_type"]), []).append(n)
     for block, positions in blocks.items():
         movable = [n for n in positions if other.edges[n]["pre"] != offset + other.edges[n]["post"]]

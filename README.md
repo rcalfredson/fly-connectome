@@ -1629,6 +1629,29 @@ Connections between the two added types get their own reproducible draws.
 With `--initialize-from-selected`, outputs to existing cells and decoder
 weights from both added populations start at zero.
 
+### Prepare rewired controls for the combined hDelta expansion
+
+```bash
+python -m fly_connectome.home_vector.extension_rewire \
+  results/cx-home-vector-hdeltaf-hdeltaj-data-20261217 \
+  --seed 101 --output results/cx-home-vector-hdelta-rewire-101-data
+```
+
+This produces a prepared bundle for the same warm start. The vDeltaD parent
+edges stay fixed. Within each appended directed projection, the rewire uses
+endpoint swaps that preserve every cell's in- and out-degree, then permutes
+the contact counts within that projection. Self-connection endpoints stay
+fixed. The control preserves each projection's count distribution and
+normalization. Cell-specific contact strengths can change.
+`extension_rewire_diagnostics.json` reports accepted swaps and the fraction
+of original pairs retained for each projection, including small projections
+where no swaps were possible.
+
+Pass the prepared bundle to `train` with the same
+`--initialize-from-selected`, training seed, and checkpoint schedule as the
+anatomical arm. Apply rewiring during preparation only. Use a separate
+`extension_rewire --seed` for each wiring replicate.
+
 ### Compare checkpoint selection rules for PFL3 returns
 
 ```bash
