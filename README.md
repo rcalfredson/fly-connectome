@@ -1725,6 +1725,30 @@ through 320.625° in 45° steps. The maximum gap between validation bearings fal
 from 45° to 28.125°. The heading errors, ranking rules, and 28-start benchmark
 are the same for both grids.
 
+### Review selected checkpoints and return trajectories
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfl3_checkpoint_review \
+  results/vdeltai_b-dense-validation-20261218 \
+  --baseline results/hdelta-comparison-both-seed2-u500 --baseline-update 375 \
+  --workers 8 --trajectory-plots --output results/vdeltai_b-review
+```
+
+The review consumes completed checkpoint-selection bundles and verifies the
+identity of each frozen pick. It evaluates the picks on the 96-start
+comparison suite and on the 18 prescribed straight/curved paths. An optional
+baseline is evaluated on the same starts. The output includes arrivals by
+bearing, walked-distance ratios, the counts of successful paths under
+1.1 times and at least 1.5 times the exact-bearing distance, and the mean
+validation arrivals across scheduled checkpoints. `checkpoint_sweep.png`
+shows the saved checkpoints grouped by training seed.
+
+With `--trajectory-plots`, the review also generates matched return PDFs for
+the walked-distance selections and the baseline. Their trial rows record
+consecutive late laps, median loop-center distance from the goal, and median
+center shift between consecutive laps. The optional baseline can be a
+numbered saved checkpoint or the training run's `best.pt`.
+
 ### Confirm frozen checkpoint picks on new return starts
 
 ```bash
