@@ -1,4 +1,4 @@
-"""Survey hDeltaF and hDeltaJ around the prepared home-vector circuit."""
+"""Survey selected recurrent populations around the prepared home-vector circuit."""
 
 import argparse
 from collections import defaultdict
@@ -29,12 +29,12 @@ RETURN s.bodyId AS bodyId_pre, t.bodyId AS bodyId_post, e.weight AS weight
 ORDER BY bodyId_pre, bodyId_post"""
 
 
-def candidate_ids(circuit, neurons):
+def candidate_ids(circuit, neurons, candidates=CANDIDATES):
     ids = pd.to_numeric(neurons.bodyId, errors="raise")
-    if (set(neurons.type) != set(CANDIDATES) or ids.isna().any() or (ids % 1 != 0).any()
+    if (set(neurons.type) != set(candidates) or ids.isna().any() or (ids % 1 != 0).any()
             or (ids <= 0).any() or ids.duplicated().any()
             or set(ids) & set(circuit.input_ids + circuit.dynamic_ids)):
-        raise ValueError("Require distinct exact-type hDeltaF and hDeltaJ bodies outside the circuit.")
+        raise ValueError(f"Require distinct exact-type {', '.join(candidates)} bodies outside the circuit.")
     return ids.astype("int64").tolist()
 
 
@@ -61,15 +61,15 @@ def load_candidate_anatomy(base, snapshot, anatomy, source_sha, populations):
     return selected, projections, manifest, manifest_sha
 
 
-def summarize(circuit, neurons, edges):
-    ids = candidate_ids(circuit, neurons)
+def summarize(circuit, neurons, edges, candidates=CANDIDATES, route_types=ROUTES):
+    ids = candidate_ids(circuit, neurons, candidates)
     source_ids = circuit.input_ids + circuit.dynamic_ids
     contact_matrix(edges, source_ids + ids, circuit.dynamic_ids + ids)
     if not (edges.bodyId_pre.isin(ids) | edges.bodyId_post.isin(ids)).all():
         raise ValueError("Each surveyed pair must touch a candidate.")
     body_types = dict(zip(source_ids + ids, circuit.input_types + circuit.dynamic_types + neurons.type.tolist(),
                           strict=True))
-    types = (*dict.fromkeys(circuit.input_types), *circuit.population_types, *CANDIDATES)
+    types = (*dict.fromkeys(circuit.input_types), *circuit.population_types, *candidates)
     base_pairs = {(source_ids[e["pre"]], circuit.dynamic_ids[e["post"]]) for e in circuit.edges}
     edges = edges.copy()
     pairs = set(zip(edges.bodyId_pre, edges.bodyId_post))
@@ -79,7 +79,7 @@ def summarize(circuit, neurons, edges):
     projections = []
     for pre in types:
         for post in types:
-            if post in circuit.input_types or not (pre in CANDIDATES or post in CANDIDATES):
+            if post in circuit.input_types or not (pre in candidates or post in candidates):
                 continue
             block = edges.loc[edges.source_type.eq(pre) & edges.target_type.eq(post)]
             projections.append(dict(source_type=pre, target_type=post, contacts=int(block.weight.sum()),
@@ -92,23 +92,23 @@ def summarize(circuit, neurons, edges):
         outgoing[a].add(b)
         incoming[b].add(a)
     route_rows = []
-    for population in CANDIDATES:
-        for pre_type, post_type in ROUTES:
+    for population in candidates:
+        for pre_type, post_type in route_types:
             for relay in sorted(body for body in ids if body_types[body] == population):
                 paths = [(pre, post) for pre in incoming[relay] if body_types[pre] == pre_type
                          for post in outgoing[relay] if body_types[post] == post_type]
                 route_rows.extend(dict(source_type=pre_type, source_body=pre, relay_type=population,
                                        relay_body=relay, target_type=post_type, target_body=post,
-                                       closes_via_base_edge=(post, pre) in base_pairs)
+                                       closes_via_base_edge=pre != post and (post, pre) in base_pairs)
                                   for pre, post in sorted(paths))
     routes = pd.DataFrame(route_rows, columns=[
         "source_type", "source_body", "relay_type", "relay_body", "target_type", "target_body",
         "closes_via_base_edge",
     ])
     totals = []
-    for population in CANDIDATES:
-        for pre, post in ROUTES:
-            rows = routes.loc[routes.relay_type.eq(population) & routes.source_type.eq(pre)]
+    for population in candidates:
+        for pre, post in route_types:
+            rows = routes.loc[routes.relay_type.eq(population) & routes.source_type.eq(pre) & routes.target_type.eq(post)]
             totals.append(dict(source_type=pre, relay_type=population, target_type=post,
                                relay_cells=rows.relay_body.nunique(), cell_paths=len(rows),
                                endpoint_pairs=len(rows.drop_duplicates(["source_body", "target_body"])),
@@ -116,20 +116,20 @@ def summarize(circuit, neurons, edges):
     return edges, pd.DataFrame(projections), routes, pd.DataFrame(totals)
 
 
-def reconcile(circuit, neurons, edges, census):
+def reconcile(circuit, neurons, edges, census, candidates=CANDIDATES):
     surveyed = pd.read_csv(census / "targets.csv")
     expected = {body: kind for body, kind in zip(circuit.dynamic_ids, circuit.dynamic_types, strict=True)
                 if kind in BASE_TYPES}
     if surveyed.bodyId.duplicated().any() or dict(zip(surveyed.bodyId, surveyed.type)) != expected:
         raise ValueError("The census must cover the original circuit's surveyed cells.")
     prior = pd.read_csv(census / "incoming_connections.csv")
-    ids = candidate_ids(circuit, neurons)
-    prior = prior.loc[prior.type.isin(CANDIDATES), CONTACT_COLUMNS]
+    ids = candidate_ids(circuit, neurons, candidates)
+    prior = prior.loc[prior.type.isin(candidates), CONTACT_COLUMNS]
     observed = edges.loc[edges.bodyId_pre.isin(ids) & edges.bodyId_post.isin(expected), CONTACT_COLUMNS]
     pd.testing.assert_frame_equal(contact_matrix(prior, ids, expected), contact_matrix(observed, ids, expected))
 
 
-def fetch(circuit, snapshot, record):
+def fetch(circuit, snapshot, record, candidates=CANDIDATES):
     from dotenv import load_dotenv
     from neuprint import Client, fetch_meta
     from fly_connectome.circuit_extension import neuron_query
@@ -146,9 +146,9 @@ def fetch(circuit, snapshot, record):
     meta = fetch_meta(client=client)
     if [meta.get("uuid"), meta.get("latestMutationId")] != snapshot[2:]:
         raise ValueError("The live MaleCNS snapshot differs from the prepared circuit.")
-    neurons_query = neuron_query(CANDIDATES)
+    neurons_query = neuron_query(candidates)
     neurons = client.fetch_custom(neurons_query)
-    ids = candidate_ids(circuit, neurons)
+    ids = candidate_ids(circuit, neurons, candidates)
     query = connection_query(circuit.input_ids + circuit.dynamic_ids + ids, circuit.dynamic_ids + ids, ids)
     edges = client.fetch_custom(query)
     match_metadata(fetch_meta(client=client), meta)
@@ -156,7 +156,7 @@ def fetch(circuit, snapshot, record):
     return neurons, edges
 
 
-def run(source, census, output, contacts_from=None):
+def run(source, census, output, contacts_from=None, candidates=CANDIDATES):
     source, census = source.resolve(), census.resolve()
     inputs = [source, census]
     if contacts_from is not None:
@@ -164,15 +164,25 @@ def run(source, census, output, contacts_from=None):
         inputs.append(contacts_from)
     hashes = {path: digest(path / "manifest.json") for path in inputs}
     circuit, _, _ = load(source)
+    if candidates == CANDIDATES:
+        kind, route_types = "home_vector_hdelta_recurrent_audit_v1", ROUTES
+    else:
+        if candidates != ("vDeltaI_b",):
+            raise ValueError("Unsupported recurrent survey population.")
+        kind = "home_vector_vdeltai_b_recurrent_audit_v1"
+        route_types = tuple(
+            (pre, post) for pre in (*dict.fromkeys(circuit.input_types), *circuit.population_types)
+            for post in circuit.population_types if "hDeltaG" in (pre, post)
+        )
     snapshot = json.loads((source / "sources.json").read_text())["snapshot"]
     if verify_bundle(census).get("snapshot") != snapshot:
         raise ValueError("The circuit and census must use the same MaleCNS snapshot.")
-    output, record = begin(output, "home_vector_hdelta_recurrent_audit_v1", source=str(source),
-                           source_manifest_sha256=hashes[source], inputs={str(p): h for p, h in hashes.items()})
+    output, record = begin(output, kind, source=str(source), source_manifest_sha256=hashes[source],
+                           inputs={str(p): h for p, h in hashes.items()}, candidates=candidates, route_types=route_types)
     record["snapshot"] = snapshot
     try:
         if contacts_from is None:
-            neurons, edges = fetch(circuit, snapshot, record)
+            neurons, edges = fetch(circuit, snapshot, record, candidates)
             neurons = neurons.copy()
             neurons["labels"] = neurons.labels.map(json.dumps)
         else:
@@ -184,8 +194,8 @@ def run(source, census, output, contacts_from=None):
                 raise ValueError("The archived contacts must use this prepared circuit and snapshot.")
             neurons = pd.read_csv(contacts_from / "candidate_neurons.csv")
             edges = pd.read_csv(contacts_from / "candidate_contacts.csv")
-        reconcile(circuit, neurons, edges, census)
-        pairs, projections, routes, totals = summarize(circuit, neurons, edges)
+        reconcile(circuit, neurons, edges, census, candidates)
+        pairs, projections, routes, totals = summarize(circuit, neurons, edges, candidates, route_types)
         for name, table in (
             ("candidate_neurons", neurons), ("candidate_contacts", edges), ("body_pairs", pairs),
             ("projection_counts", projections), ("cell_routes", routes), ("route_summary", totals),
@@ -207,8 +217,10 @@ def main():
     for name in ("source", "census", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--contacts-from", type=Path, help="Verified survey bundle for offline replay.")
+    parser.add_argument("--candidate", choices=["vDeltaI_b"], help="Survey vDeltaI_b and its hDeltaG-centered routes.")
     args = parser.parse_args()
-    run(args.source, args.census, args.output, args.contacts_from)
+    candidates = (args.candidate,) if args.candidate else CANDIDATES
+    run(args.source, args.census, args.output, args.contacts_from, candidates)
 
 
 if __name__ == "__main__":

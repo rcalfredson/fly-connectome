@@ -1560,6 +1560,23 @@ For an offline rerun, add `--contacts-from results/hdeltaj-hdeltaf-recurrent-aud
 and choose a fresh output directory. The survey uses anatomical contact counts
 and leaves the prepared circuit untouched.
 
+### Survey vDeltaI_b around hDeltaG
+
+```bash
+python -m fly_connectome.home_vector.hdelta_recurrent_audit \
+  --source results/cx-home-vector-hdeltaf-hdeltaj-data-20261217 \
+  --census results/cx-additional-input-census-20261111 \
+  --candidate vDeltaI_b --output results/vdeltai_b-recurrent-audit
+```
+
+This uses the combined hDeltaF/hDeltaJ circuit as the boundary and surveys
+all exact-type vDeltaI_b neurons. The route table enumerates two-edge paths
+through vDeltaI_b with hDeltaG at either endpoint, including paths driven by
+the clamped PFNs and paths returning to hDeltaG. The closed-cycle count
+requires three distinct cells and a return edge already present in the
+prepared circuit. Use the same candidate flag and `--contacts-from` to
+reproduce the survey offline.
+
 ### Train the circuit with vDeltaD
 
 `prepare-vdeltad` appends the audited population and copies the parent circuit's
