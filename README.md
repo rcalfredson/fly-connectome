@@ -1309,6 +1309,28 @@ equal per-contact efficacy, rather than a simulation of compass dynamics.
 PB annotation convention. For offline replay, add
 `--contacts-from results/pb-heading-audit-live-20261218`.
 
+### Compare FC2 inputs across anatomical FB columns
+
+```bash
+python -m fly_connectome.home_vector.fc2_column_audit \
+  results/pfl3-anatomy-survey-20261218 \
+  --output results/fc2-column-audit
+```
+
+The audit retrieves individual FC2-to-PFL3 contact coordinates and all FC2
+presynaptic and PFL3 postsynaptic sites in the FB. Standard-confidence
+contact counts must reproduce the earlier body-level matrix. Median native
+coordinates describe the FC2 contacts and the independently queried FB input
+sites. `pfl3_pair_comparisons.csv` reports their separations and total
+variation between contact-fraction profiles (zero for identical profiles,
+one for disjoint profiles). A minimum-total-variation one-to-one assignment
+matches left- and right-projecting PFL3 bodies using FC2 profiles alone;
+`pfl3_profile_matched_pairs.csv` compares the resulting anatomical labels
+and positions. Native x ranks are geometric orderings, not angular
+assignments. The plot shows individual FB contacts and body-level FC2
+profiles. For offline replay, add
+`--contacts-from results/fc2-column-audit-live-20261219`.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
