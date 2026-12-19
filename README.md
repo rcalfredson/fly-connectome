@@ -1284,6 +1284,31 @@ To regenerate the analysis without querying neuPrint, use
 `--contacts-from results/pfl3-anatomy-live-20261218` with a fresh output
 directory. The saved survey's body-level contacts are verified first.
 
+### Audit PB heading inputs to PFL3 and PFNs
+
+```bash
+python -m fly_connectome.home_vector.pb_heading_audit \
+  results/cx-home-vector-vdeltai_b-data-20261218 \
+  --survey results/pfl3-anatomy-survey-20261218 \
+  --output results/pb-heading-audit
+```
+
+The survey retrieves the contacts from EPG, EPGt and Delta7 to Delta7, PFL3,
+and the existing PFNd/PFNv cells, checking the previously surveyed PFL3 pairs
+and the prepared PFN heading assignments. It extends the Lu et al. PB
+convention to EPG annotations as a hypothesis. The contact-weighted first
+harmonic of the prescribed EPG cosines gives a static input phase to each
+Delta7 neuron, normalized by its total EPG/EPGt PB contacts. The predicted
+inhibitory influence reverses that phase by 180 degrees. The analysis sums
+these signed Delta7 contributions and direct EPG contributions, weighted by
+PB contact counts, to estimate heading input preferences for PFNs and PFL3.
+It excludes Delta7 recurrence and other inputs from this phase calculation.
+The output is an anatomical prediction under assumed cosine tuning and
+equal per-contact efficacy, rather than a simulation of compass dynamics.
+`heading_offset_summary.csv` compares these predictions against the literal
+PB annotation convention. For offline replay, add
+`--contacts-from results/pb-heading-audit-live-20261218`.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
