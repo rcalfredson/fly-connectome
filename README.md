@@ -1331,6 +1331,35 @@ assignments. The plot shows individual FB contacts and body-level FC2
 profiles. For offline replay, add
 `--contacts-from results/fc2-column-audit-live-20261219`.
 
+### Construct and check prescribed FC2 goal-bearing activity
+
+```bash
+python -m fly_connectome.home_vector.analysis.fc2_goal_input \
+  results/pfl3-anatomy-survey-20261218 \
+  --column-audit results/fc2-column-audit-survey-20261219 \
+  --pb-audit results/pb-heading-audit-survey-20261218 \
+  --output results/fc2-goal-input
+```
+
+This offline benchmark compares the forward and reverse annotation and
+native-x orderings of the twelve verified PFL3 pairs with the published
+heading preferences. It chooses the smallest heading RMSE after applying the
+circular mean of the heading differences as a common rotation, and applies
+that rotation to the published goal angles.
+The spatial prescription assigns FC2 cells to their annotated column's goal
+angle, interpolating between the two PFL3 pair centers for subdivided C3,
+C5 and C7 using independently measured FC2 output x. The projection
+prescription takes the contact-weighted circular mean of the target angles.
+Each FC2 cell receives `0.5 * (1 + cos(G - phi))`. Both schemes sweep `G`
+through 360 degrees and sum rates weighted by the saved FC2-to-PFL3 contact
+matrix. The output includes per-cell preferred angles, prescribed rates,
+input curves, peak-angle errors, paired differences and the largest angular
+gap between neighboring preferences on each output side. Normalized modulation
+is twice the sinusoid amplitude after dividing by total incoming FC2
+contacts. The projection prescription uses the same contacts in its
+construction and evaluation, so its agreement is an internal consistency
+check. These are static input predictions with no fitted firing parameters.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
