@@ -17,6 +17,7 @@ from ..model import HomeVectorNetwork, recurrent_block
 from . import pfl3_neural_steering as neural
 from . import pfl3_steering as walker
 from .pfl3_checkpoint_confirmation import CONFIRMATION_STARTS
+from . import pfl3_decoded_return as decoded
 
 
 class NeuralSteeringController:
@@ -36,7 +37,9 @@ class NeuralSteeringController:
         self.alpha = -torch.expm1(-neural_dt / network.tau[network.type_index])
 
     def drive(self, heading, bearing):
-        rates = neural.prescribed_rates(heading, bearing, *self.prescription)
+        rates = neural.prescribed_rates(heading, 0. if bearing is None else bearing, *self.prescription)
+        if bearing is None:
+            rates[self.prescription[2]] = 0.
         return self.input_weights.new_tensor(rates).unsqueeze(0) @ self.input_weights
 
     def advance(self, drive, duration):
@@ -57,7 +60,8 @@ class NeuralSteeringController:
         left = float(self.state[0, :12].sum())
         right = float(self.state[0, 12:].sum())
         self.advance(drive, dt)
-        return left, right, self.yaw_gain * (right - left)
+        turn = 0. if bearing is None else self.yaw_gain * (right - left)
+        return left, right, turn
 
 
 def load_benchmark(source, manifest):
@@ -111,12 +115,26 @@ def calibrate(network, inputs, sweep, reference, scheme, bias, delta_gain):
 def summarize(condition, suite, bearing, error, rows, reference):
     last = rows[-1]
     arrived = bool(last["reached_goal"])
+    bearing_errors = [abs(row["bearing_error_deg"]) for row in rows if row.get("bearing_error_deg") is not None]
     return dict(condition=condition, suite=suite, bearing_deg=bearing, heading_error_deg=error,
                 arrived=arrived, closest_approach_mm=min(row["distance_mm"] for row in rows),
                 distance_walked_mm=last["time_s"] * walker.WALK_SPEED,
                 exact_distance_walked_mm=reference[-1]["time_s"] * walker.WALK_SPEED,
                 distance_ratio=last["time_s"] / reference[-1]["time_s"],
-                initial_yaw_deg_s=rows[0]["yaw_deg_s"])
+                initial_yaw_deg_s=rows[0]["yaw_deg_s"],
+                initial_supplied_bearing_deg=rows[0]["goal_bearing_deg"],
+                initial_bearing_error_deg=rows[0].get("bearing_error_deg", 0.),
+                median_abs_bearing_error_deg=np.median(bearing_errors) if bearing_errors else None)
+
+
+def exact_or_decoded_trials(bearings, errors, home, steering_factory=None):
+    if home is not None:
+        yield from decoded.return_trials(*home, bearings, errors, steering_factory=steering_factory)
+    else:
+        for bearing in bearings:
+            for error in errors:
+                controller = steering_factory() if steering_factory is not None else None
+                yield bearing, error, {"exact": walker.walk_to_goal(bearing, error, steering_controller=controller)}
 
 
 def plot_returns(output, tracks, conditions):
@@ -141,8 +159,10 @@ def plot_returns(output, tracks, conditions):
                 ax.scatter(rows[-1]["x_mm"], rows[-1]["y_mm"], color=color, s=12, marker="o" if reached else "x")
             ax.scatter(0, 0, marker="s", color="black", s=18)
             ax.add_patch(plt.Circle(goal, walker.ARRIVAL_RADIUS_MM, fill=False, color="black"))
+            bearing_source = "decoded" if name.endswith(" decoded") else "exact"
+            controller_name = name.removesuffix(" decoded")
             ax.set(xlim=(low[0], high[0]), ylim=(high[1], low[1]), aspect="equal",
-                   title=f"{name} · {bearing:g}° · {arrivals}/7")
+                   title=f"{controller_name} · {bearing_source}\n{bearing:g}° initial goal · {arrivals}/7")
             ax.grid(alpha=.18)
     axes[-1, 0].legend(title="Initial heading error", fontsize=7, ncols=2, frameon=False)
     fig.supxlabel("x (mm)")
@@ -151,7 +171,7 @@ def plot_returns(output, tracks, conditions):
     plt.close(fig)
 
 
-def run(source, output, scheme="spatial", biases=(-1.,), delta_gain=1.):
+def run(source, output, scheme="spatial", biases=(-1.,), delta_gain=1., training=None, checkpoint_update=None):
     source = Path(source).resolve()
     source_sha = digest(source / "manifest.json")
     manifest = verify_bundle(source)
@@ -163,6 +183,21 @@ def run(source, output, scheme="spatial", biases=(-1.,), delta_gain=1.):
         raise ValueError("The saved benchmark must match the current neural rate settings.")
     torch.set_num_threads(1)
     network, inputs = load_benchmark(source, manifest)
+    home = None
+    checkpoint = {}
+    if checkpoint_update is not None and training is None:
+        raise ValueError("A numbered checkpoint requires a home-vector training run.")
+    if training is not None:
+        training = Path(training).resolve()
+        training_sha = digest(training / "manifest.json")
+        home_network, home_circuit, home_dt, selection = decoded.load_return_network(training, checkpoint_update)
+        home_network.eval()
+        home = home_network, home_circuit, home_dt
+        checkpoint = dict(home_training=str(training), home_training_manifest_sha256=training_sha,
+                          home_checkpoint=selection, home_neural_dt_s=home_dt,
+                          outbound_s=walker.GOAL_DISTANCE_MM / walker.WALK_SPEED,
+                          handoff="instantaneous heading assignment; frozen home state during steering pre-settling",
+                          undefined_bearing="zero FC2 activity and zero yaw below 1e-6 mm")
     sweep = pd.read_csv(source / "steering_sweep.csv")
     reference = pd.read_csv(source / "published_reference.csv")
     suites = {"original": (walker.GOAL_BEARINGS, walker.START_ERRORS), "comparison": CONFIRMATION_STARTS}
@@ -172,34 +207,40 @@ def run(source, output, scheme="spatial", biases=(-1.,), delta_gain=1.):
                            settle_s=neural.SETTLE_S, time_limit_s=walker.TIME_LIMIT_S,
                            walk_speed_mm_s=walker.WALK_SPEED, goal_distance_mm=walker.GOAL_DISTANCE_MM,
                            arrival_radius_mm=walker.ARRIVAL_RADIUS_MM,
-                           calibration="RMS match to published yaw on frozen open-loop grid")
-    record["analysis_sha256"] = {Path(file).name: digest(file) for file in (__file__, neural.__file__, walker.__file__)}
+                           calibration="RMS match to published yaw on frozen open-loop grid", **checkpoint)
+    record["analysis_sha256"] = {Path(file).name: digest(file) for file in (__file__, neural.__file__, walker.__file__, decoded.__file__)}
     tracks, summaries, calibrations = {}, [], []
-    conditions = ["Published"]
+    conditions = ["Published"] + (["Published decoded"] if home is not None else [])
     try:
-        for suite, (bearings, errors) in suites.items():
-            for bearing in bearings:
-                for error in errors:
-                    rows = walker.walk_to_goal(bearing, error)
-                    if not rows[-1]["reached_goal"]:
+        with torch.inference_mode():
+            for suite, (bearings, errors) in suites.items():
+                for bearing, error, walks in exact_or_decoded_trials(bearings, errors, home):
+                    reference_rows = walks["exact"]
+                    if not reference_rows[-1]["reached_goal"]:
                         raise ValueError("Published reference failed a benchmark return.")
-                    tracks[suite, "Published", bearing, error] = rows
-                    summaries.append(summarize("Published", suite, bearing, error, rows, rows))
+                    for bearing_source, rows in walks.items():
+                        name = "Published" if bearing_source == "exact" else "Published decoded"
+                        tracks[suite, name, bearing, error] = rows
+                        summaries.append(summarize(name, suite, bearing, error, rows, reference_rows))
         for bias in biases:
             name = f"PFL3 bias {bias:g}"
             conditions.append(name)
+            if home is not None:
+                conditions.append(f"{name} decoded")
             calibration = calibrate(network, inputs, sweep, reference, scheme, bias, delta_gain)
             calibrations.append(dict(condition=name, **calibration))
-            for suite, (bearings, errors) in suites.items():
-                for bearing in bearings:
-                    for error in errors:
-                        with torch.inference_mode():
-                            controller = NeuralSteeringController(network, inputs, scheme, neural.DT_S,
-                                                                  neural.SETTLE_S, calibration["yaw_gain_deg_s_per_model_unit"])
-                            rows = walker.walk_to_goal(bearing, error, steering_controller=controller)
-                        tracks[suite, name, bearing, error] = rows
-                        summaries.append(summarize(name, suite, bearing, error, rows,
-                                                   tracks[suite, "Published", bearing, error]))
+            def steering_factory():
+                return NeuralSteeringController(network, inputs, scheme, neural.DT_S,
+                                                 neural.SETTLE_S, calibration["yaw_gain_deg_s_per_model_unit"])
+
+            with torch.inference_mode():
+                for suite, (bearings, errors) in suites.items():
+                    for bearing, error, walks in exact_or_decoded_trials(bearings, errors, home, steering_factory):
+                        for bearing_source, rows in walks.items():
+                            condition = name if bearing_source == "exact" else f"{name} decoded"
+                            tracks[suite, condition, bearing, error] = rows
+                            summaries.append(summarize(condition, suite, bearing, error, rows,
+                                                       tracks[suite, "Published", bearing, error]))
         pd.DataFrame(calibrations).to_csv(output / "yaw_calibration.csv", index=False)
         trials = pd.DataFrame(summaries)
         trials.to_csv(output / "return_trials.csv", index=False)
@@ -219,6 +260,10 @@ def run(source, output, scheme="spatial", biases=(-1.,), delta_gain=1.):
         verify_bundle(source)
         if digest(source / "manifest.json") != source_sha:
             raise ValueError("Open-loop benchmark changed during the experiment.")
+        if training is not None:
+            verify_bundle(training)
+            if digest(training / "manifest.json") != training_sha:
+                raise ValueError("Home-vector training bundle changed during the experiment.")
         finish(output, record)
     except Exception as error:
         fail(output, record, error)
@@ -232,8 +277,10 @@ def main():
     parser.add_argument("--scheme", choices=("spatial", "projection"), default="spatial")
     parser.add_argument("--biases", type=float, nargs="+", default=(-1.,))
     parser.add_argument("--delta-gain", type=float, default=1.)
+    parser.add_argument("--training", type=Path, help="Frozen home-vector checkpoint for matched decoded-bearing returns.")
+    parser.add_argument("--checkpoint-update", type=int)
     args = parser.parse_args()
-    run(args.benchmark, args.output, args.scheme, args.biases, args.delta_gain)
+    run(args.benchmark, args.output, args.scheme, args.biases, args.delta_gain, args.training, args.checkpoint_update)
 
 
 if __name__ == "__main__":

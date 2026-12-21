@@ -78,15 +78,15 @@ def walk_to_goal(goal_bearing_deg, initial_error_deg, dt=DT_S, *, home_estimate=
                        decoded_home_y_mm=vector[1], bearing_error_deg=(
                            wrap_degrees(bearing - true_bearing) if bearing is not None else None
                        ))
-        if bearing is None:
+        if steering_controller is not None:
+            left_sum, right_sum, turn = steering_controller.step(heading, bearing, dt)
+        elif bearing is None:
             left_sum = right_sum = None
             turn = 0.0
-        elif steering_controller is None:
+        else:
             left, right = pfl3_rates(heading, bearing)
             left_sum, right_sum = left.sum(), right.sum()
             turn = YAW_GAIN * (right_sum - left_sum)
-        else:
-            left_sum, right_sum, turn = steering_controller.step(heading, bearing, dt)
         row.update(goal_bearing_deg=bearing, heading_error_deg=(
                        wrap_degrees(bearing - heading) if bearing is not None else None))
         if steering_controller is None:

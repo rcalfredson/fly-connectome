@@ -1420,6 +1420,27 @@ arrival radius and time limit as the published controller. The output
 includes per-start arrival, closest-approach and distance statistics, the
 calibration values, trajectories and a matched plot of the original starts.
 
+To connect a frozen home-vector estimate to the same steering circuit:
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfl3_neural_return \
+  results/pfl3-neural-bias-review-20261220 \
+  --training results/vdeltai_b-expanded-seed3-u500 --checkpoint-update 450 \
+  --output results/pfl3-neural-decoded-return
+```
+
+This crosses exact versus decoded goal bearing with published versus
+dynamical PFL3 steering. Each decoded arm starts with the same 4 mm outbound
+replay and advances the frozen home-vector network from the actual return
+movement. The angle of its decoded vector supplies FC2 goal bearing in the
+neural controller. True heading still supplies the compass prescription.
+The initial PFL3 settling period holds the outbound home-vector state fixed;
+thereafter both neural states advance with every walker step. If the decoded
+vector length is below 1e-6 mm, FC2 activity and yaw are zero while the PFL3
+state continues to evolve. The steering calibration uses the original
+open-loop grid. The training checkpoint and its hash are recorded in the
+manifest, and no parameters are updated during the returns.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash

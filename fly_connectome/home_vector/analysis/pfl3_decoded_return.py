@@ -104,7 +104,7 @@ def load_return_network(training, checkpoint_update=None):
     return network, circuit, config["dt_s"], selection["original"]
 
 
-def return_trials(network, circuit, dt, bearings, heading_errors):
+def return_trials(network, circuit, dt, bearings, heading_errors, *, steering_factory=None):
     """Yield paired exact and decoded walks from each prescribed start."""
     estimate = FrozenHomeEstimate(network, circuit, dt)
     outbound_s = GOAL_DISTANCE_MM / WALK_SPEED
@@ -118,9 +118,11 @@ def return_trials(network, circuit, dt, bearings, heading_errors):
         torch.testing.assert_close(outbound_state, replay_rates[:, -1], atol=1e-5, rtol=1e-5)
         for error in heading_errors:
             estimate.state = outbound_state.clone()
+            exact_controller = steering_factory() if steering_factory is not None else None
+            decoded_controller = steering_factory() if steering_factory is not None else None
             yield bearing, error, {
-                "exact": walk_to_goal(bearing, error),
-                "decoded": walk_to_goal(bearing, error, home_estimate=estimate),
+                "exact": walk_to_goal(bearing, error, steering_controller=exact_controller),
+                "decoded": walk_to_goal(bearing, error, home_estimate=estimate, steering_controller=decoded_controller),
             }
 
 
