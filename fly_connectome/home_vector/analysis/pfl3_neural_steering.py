@@ -75,13 +75,21 @@ def prepare(survey, pb_audit, goal_input):
     return circuit, inputs, targets, edges
 
 
-def prescribe(inputs, heading, goal, scheme):
+def prescription_parameters(inputs, scheme):
     preferred = inputs.preferred_deg.to_numpy().copy()
     is_goal = inputs.signal.eq("goal").to_numpy()
     if scheme == "projection":
         preferred[is_goal] = inputs.loc[is_goal, "projection_preferred_deg"]
+    return preferred, inputs.modulation.to_numpy(), is_goal
+
+
+def prescribed_rates(heading, goal, preferred, modulation, is_goal):
     angle = np.where(is_goal, np.asarray(goal)[..., None], np.asarray(heading)[..., None])
-    return .5 * (1 + inputs.modulation.to_numpy() * np.cos(np.deg2rad(angle - preferred)))
+    return .5 * (1 + modulation * np.cos(np.deg2rad(angle - preferred)))
+
+
+def prescribe(inputs, heading, goal, scheme):
+    return prescribed_rates(heading, goal, *prescription_parameters(inputs, scheme))
 
 
 @torch.inference_mode()

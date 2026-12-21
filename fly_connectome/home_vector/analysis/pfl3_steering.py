@@ -51,7 +51,7 @@ def unit_vector(heading_deg):
     return np.array([np.cos(theta), np.sin(theta)])
 
 
-def walk_to_goal(goal_bearing_deg, initial_error_deg, dt=DT_S, *, home_estimate=None):
+def walk_to_goal(goal_bearing_deg, initial_error_deg, dt=DT_S, *, home_estimate=None, steering_controller=None):
     """Feed true heading and the selected goal bearing to PFL3 at every step."""
     goal = GOAL_DISTANCE_MM * unit_vector(goal_bearing_deg)
     position = np.zeros(2)
@@ -81,13 +81,19 @@ def walk_to_goal(goal_bearing_deg, initial_error_deg, dt=DT_S, *, home_estimate=
         if bearing is None:
             left_sum = right_sum = None
             turn = 0.0
-        else:
+        elif steering_controller is None:
             left, right = pfl3_rates(heading, bearing)
             left_sum, right_sum = left.sum(), right.sum()
             turn = YAW_GAIN * (right_sum - left_sum)
+        else:
+            left_sum, right_sum, turn = steering_controller.step(heading, bearing, dt)
         row.update(goal_bearing_deg=bearing, heading_error_deg=(
-                       wrap_degrees(bearing - heading) if bearing is not None else None
-                   ), left_rate_hz=left_sum, right_rate_hz=right_sum, yaw_deg_s=turn)
+                       wrap_degrees(bearing - heading) if bearing is not None else None))
+        if steering_controller is None:
+            row.update(left_rate_hz=left_sum, right_rate_hz=right_sum)
+        else:
+            row.update(left_rate_model_units=left_sum, right_rate_model_units=right_sum)
+        row["yaw_deg_s"] = turn
         rows.append(row)
         movement_heading = heading + dt * turn / 2
         position += dt * WALK_SPEED * unit_vector(movement_heading)

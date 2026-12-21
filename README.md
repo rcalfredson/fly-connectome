@@ -1393,6 +1393,33 @@ arbitrary. To investigate threshold dependence, use `--schemes spatial
 --delta-gains 0 0.5 1.5`. Use distinct output directories. No training or yaw
 gain calibration is performed in this open-loop benchmark.
 
+### Test closed-loop returns with dynamical MaleCNS PFL3 steering
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfl3_neural_return \
+  results/pfl3-neural-bias-review-20261220 \
+  --biases 0.1 -1 --output results/pfl3-neural-return
+```
+
+This benchmark loads a verified open-loop steering circuit and uses the
+same kinematic walker as the published-controller benchmark. It supplies
+true heading and goal bearing to the clamped compass and FC2 inputs. A
+one-second fixed-input initialization settles PFL3 before movement. Each
+10 ms walker step reads the current right-minus-left PFL3 rate imbalance
+and advances the neural state by four 2.5 ms steps with the current inputs.
+The state is carried across movement steps using the shared recurrent rate
+equation, including when the input angles change.
+
+For each preselected configuration, the yaw multiplier matches the RMS
+published yaw magnitude to the RMS model imbalance on the frozen open-loop
+grid. The open-loop predictions must reproduce the stored sweep before
+calibration. No return outcomes are used to choose the gain. The default
+configuration uses the spatial goal prescription, bias -1, Delta7 gain 1.
+The original 28 and separate 96 comparison starts use the same walk speed,
+arrival radius and time limit as the published controller. The output
+includes per-start arrival, closest-approach and distance statistics, the
+calibration values, trajectories and a matched plot of the original starts.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
