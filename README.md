@@ -1360,6 +1360,39 @@ contacts. The projection prescription uses the same contacts in its
 construction and evaluation, so its agreement is an internal consistency
 check. These are static input predictions with no fitted firing parameters.
 
+### Run the PFL3 steering circuit in the home-vector firing model
+
+```bash
+python -m fly_connectome.home_vector.analysis.pfl3_neural_steering \
+  results/pfl3-anatomy-survey-20261218 \
+  --pb-audit results/pb-heading-audit-survey-20261218 \
+  --goal-input results/fc2-goal-input-survey-20261219 \
+  --output results/pfl3-neural-steering
+```
+
+This open-loop experiment uses `HomeVectorNetwork` with 24 dynamic PFL3 cells
+and prescribed EPG/EPGt, Delta7, and FC2 activity. The PFN encoder remains
+specific to movement inputs. Heading-dependent compass activity uses the
+PB audit's phases and modulation, with negative Delta7 coefficients;
+FC2 uses the chosen goal prescription. PB heading contacts and the saved
+FC2-to-PFL3 contact matrix supply the feedforward connections. Each type
+projection is normalized by its mean contact count per PFL3 cell, as in the
+existing home-vector circuit. PFL3 recurrence and other inputs are omitted
+in this initial experiment. The default bias and time constant are 0.1 and
+0.1 s; the existing ReLU rate equation is integrated with a 2.5 ms timestep
+for one second, with a check against the constant-input analytical solution.
+
+The sweep crosses sixteen goal bearings with heading errors every five
+degrees. `steering_summary.csv` reports corrective-turn direction agreement
+for errors of 15–165 degrees in either direction, correlation with the
+published steering imbalance, residual imbalance at alignment, and inactive
+cell fraction. `goal_bearing_summary.csv` records the same measures by goal
+bearing and the nearest attracting zero crossing if present. Rate units are
+arbitrary. To investigate threshold dependence, use `--schemes spatial
+--biases -0.5 -1 -1.5 -2`; to test Delta7 influence, use `--schemes spatial
+--delta-gains 0 0.5 1.5`. Use distinct output directories. No training or yaw
+gain calibration is performed in this open-loop benchmark.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash

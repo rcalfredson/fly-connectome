@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 
 TYPES = ("hDeltaB", "vDeltaE", "hDeltaG")
-SUPPORTED_TYPES = TYPES + ("hDeltaC", "vDeltaF", "vDeltaG", "vDeltaD", "hDeltaF", "hDeltaJ", "vDeltaI_b")
+SUPPORTED_TYPES = TYPES + ("hDeltaC", "vDeltaF", "vDeltaG", "vDeltaD", "hDeltaF", "hDeltaJ", "vDeltaI_b", "PFL3")
+NON_MOVEMENT_INPUT_TYPES = ("EPG", "EPGt", "Delta7", "FC2A", "FC2B", "FC2C")
 OMISSIONS = ["PFNd/PFNv -> hDeltaG (unqueried)", "all edges into clamped PFNs",
              "all other populations and external boundary inputs"]
 
@@ -53,8 +54,11 @@ class Circuit:
                 or not set(self.dynamic_types) <= set(SUPPORTED_TYPES)):
             raise ValueError("Invalid type/identity alignment.")
         for angles in [self.preferred_heading_deg, self.preferred_translation_deg]:
-            if len(angles) != len(self.input_ids) or not np.isfinite(angles).all():
-                raise ValueError("Every PFN requires finite prescribed angles.")
+            if len(angles) != len(self.input_ids) or any(
+                    not (angle is None and kind in NON_MOVEMENT_INPUT_TYPES)
+                    and (angle is None or not np.isfinite(angle))
+                    for angle, kind in zip(angles, self.input_types)):
+                raise ValueError("Movement inputs require finite prescribed angles.")
         seen = set()
         for edge in self.edges:
             i, j = edge["pre"], edge["post"]
@@ -173,6 +177,8 @@ def assemble(movement, census, inputs, hdeltac=None, vdeltaf=None):
 
 def encode(circuit, controls):
     """Same fixed algebraic encoding as movement.encode_pfn; no geometry input."""
+    if any(kind in NON_MOVEMENT_INPUT_TYPES for kind in circuit.input_types):
+        raise ValueError("The PFN movement encoder requires movement inputs only.")
     controls = np.asarray(controls, dtype=float)
     if controls.ndim != 2 or controls.shape[1] != 3 or not np.isfinite(controls).all():
         raise ValueError("Controls must be finite [heading, forward, right] samples.")

@@ -27,6 +27,17 @@ def test_geometry_sample_alignment_and_known_closure():
     assert controls[4, 0] == 90  # New drive, preceding interval's accumulated target.
 
 
+def test_nonmovement_prescribed_inputs_do_not_require_pfn_angles():
+    circuit = Circuit([1, 2], ["PFNd", "FC2A"], [10], ["PFL3"],
+                      [0., None], [-31., None], [])
+    assert Circuit(**circuit.as_dict()).population_types == ("PFL3",)
+    with pytest.raises(ValueError, match="movement encoder"):
+        encode(circuit, [[0, 0, 0]])
+    with pytest.raises(ValueError, match="finite prescribed angles"):
+        Circuit([1, 2], ["PFNd", "FC2A"], [10], ["PFL3"],
+                [None, None], [-31., None], [])
+
+
 @pytest.mark.parametrize("protocol,dt", [([[0, 0, 1, 0], [.3, 0, 0, 0]], .2),
     ([[1, 0, 0, 0], [2, 0, 0, 0]], .1), ([[0, 0, 0, 0], [0, 0, 0, 0]], .1),
     ([[0, 0, 0, 0], [1, 0, 0, 0]], 0)])
