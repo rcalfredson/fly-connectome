@@ -1536,6 +1536,29 @@ statistics describe anatomical coverage using a provisional angular map.
 Transmitter annotations and contact counts alone cannot establish synaptic
 sign or physiological efficacy.
 
+### Survey FB5A and its feedback connections with FC2
+
+```bash
+python -m fly_connectome.home_vector.fb5a_audit \
+  results/cx-home-vector-vdeltai_b-data-20261218 \
+  --survey results/pfl3-anatomy-survey-20261218 \
+  --goal-input results/fc2-goal-input-survey-20261219 \
+  --output results/fb5a-feedback-audit
+```
+
+This query retrieves all incoming and outgoing contacts of the FB5A neurons
+from the same MaleCNS snapshot as the circuit and PFL3/FC2 survey. Add
+`--contacts-from results/fb5a-audit-20261222` to reproduce the analysis
+offline from the archived raw data. Incoming totals are checked against
+the FB5A postsynaptic annotations, and overlapping connections are checked
+against the earlier FC2/PFL3 queries. The report identifies connections with
+the recurrent home-vector network, PFNs, FC2, PFL3, compass and FB5A itself.
+It includes partner-type and individual-cell contact counts, regional counts
+(which can overlap across nested ROIs), and FC2 column coverage and angular
+concentration in both directions. In the outgoing tables, transmitter labels
+describe the postsynaptic partner. FB5A's own transmitter annotation is in
+the neuron inventory.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
