@@ -1512,6 +1512,30 @@ RMSE, bearing errors and matched-history separation. The unrestricted fit
 can assign zero or very large coefficients, so assess activity errors and
 coefficient magnitudes alongside angular accuracy.
 
+### Survey all incoming FC2 projections
+
+```bash
+python -m fly_connectome.home_vector.fc2_input_audit \
+  results/cx-home-vector-vdeltai_b-data-20261218 \
+  --survey results/pfl3-anatomy-survey-20261218 \
+  --goal-input results/fc2-goal-input-survey-20261219 \
+  --output results/fc2-input-audit
+```
+
+This offline survey inventories every archived incoming FC2 contact and
+checks the totals against the annotated postsynaptic counts. It distinguishes
+the existing recurrent and PFN inputs, FC2-to-FC2 connections, and other
+presynaptic populations, retaining their transmitter annotations. Tables
+report counts by receiving FC2 type and column, and the number of targets
+reached by each source cell. The magnitude of the contact-weighted circular
+mean of the target cells' spatial preferred angles quantifies the angular
+concentration of each projection. The coefficient of variation of each
+source cell's fraction of target input contacts, including zero entries,
+also quantifies how evenly it innervates the target population. These
+statistics describe anatomical coverage using a provisional angular map.
+Transmitter annotations and contact counts alone cannot establish synaptic
+sign or physiological efficacy.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
