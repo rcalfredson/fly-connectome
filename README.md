@@ -1559,6 +1559,40 @@ concentration in both directions. In the outgoing tables, transmitter labels
 describe the postsynaptic partner. FB5A's own transmitter annotation is in
 the neuron inventory.
 
+### Test FC2-FB5A feedback in the common firing model
+
+```bash
+python -m fly_connectome.home_vector.analysis.fb5a_feedback \
+  results/vdeltai_b-expanded-seed3-u500 --checkpoint-update 450 \
+  --survey results/pfl3-anatomy-survey-20261218 \
+  --goal-input results/fc2-goal-input-survey-20261219 \
+  --anatomy results/fb5a-feedback-audit-20261222 \
+  --fitted results/fc2-connection-assay-20261222 \
+  --output results/fb5a-feedback-replay
+```
+
+This assay uses the measured reciprocal FC2-FB5A contacts, normalized by
+the mean contact count of each directed cell-type projection per target
+cell. FC2-to-FB5A coefficients are positive one and FB5A-to-FC2 coefficients
+are negative with magnitudes 0, 0.1, 1, 3 and 10, testing the putative
+inhibitory sign. Both populations use the common firing equation with
+bias 0.1 and time constant 0.1 s. The initial assay isolates the reciprocal
+loop, with direct FC2/FB5A within-population recurrence and connections
+between FB5A and other populations excluded.
+
+The stimulation benchmark uses uniform tonic input 0.5 and supplies an
+additional unit of drive for one second to FC2 cells within 30 degrees of
+each of twelve supplied stimulation centers. It compares pre-stimulation
+and late-stimulation activity by angular distance. The frozen movement
+replays use the same rotated and matched-history paths as the previous
+connection-strength assay, with the unit, common-gain and bounded fits held
+fixed across all five feedback gains. Zero-feedback conditions are checked
+against the saved previous replay activities. Outputs include anatomical
+weights, sampled FC2 and FB5A rates, suppression by distance, bearing error,
+activity RMSE, and matched-history separation. No new weight fitting is
+performed, so the comparison measures the effect of introducing feedback
+into the previously established input conditions.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
