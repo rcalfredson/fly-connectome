@@ -1441,6 +1441,50 @@ state continues to evolve. The steering calibration uses the original
 open-loop grid. The training checkpoint and its hash are recorded in the
 manifest, and no parameters are updated during the returns.
 
+### Replay frozen home-vector activity through anatomical FC2 inputs
+
+```bash
+python -m fly_connectome.home_vector.analysis.fc2_feedforward_replay \
+  results/vdeltai_b-expanded-seed3-u500 --checkpoint-update 450 \
+  --survey results/pfl3-anatomy-survey-20261218 \
+  --goal-input results/fc2-goal-input-survey-20261219 \
+  --output results/fc2-feedforward-replay
+```
+
+This benchmark uses the verified incoming FC2 contacts from the frozen
+home-vector circuit. It replays the original network once for each path
+suite and applies the shared ReLU/exponential-Euler rate update to FC2
+with zero recurrent coupling, bias 0.1 and tau 0.1 s. All included source
+neurons are annotated as cholinergic; their connections use positive unit
+coefficients and the existing per-type projection normalization. Three
+conditions use recurrent-population input, direct PFN input, or both.
+The frozen parent and its decoder retain their exact parameters.
+
+The rotated straight/curved paths and the four matched-history probes
+provide geometric home vectors and current movement bearings. The spatial
+FC2 prescription gives a reference cosine pattern for each true goal
+bearing. A fixed cosine/sine harmonic with a separate mean level for each
+FC2 type estimates the phase of the driven activity; the reference pattern
+must recover its supplied angle. Angular errors are measured when the
+true home distance is at least 1 mm, and travel error additionally requires
+nonzero translation. The matched-history analysis checks identical sampled
+inputs after four seconds and reports the forward/rightward goal-bearing
+separation. The output includes the measured edges, replay protocols,
+sampled activities, phase metrics, and plots. No parameters are trained.
+
+The replay can also compare the frozen learned home-vector coefficients
+with their stored initialization prior (`--home-weights initial-prior`) or
+positive contact weights (`--home-weights scaled-contacts`, coefficient 1
+for PFN edges and 0.1 for recurrent edges). Both retain the learned intrinsic
+biases and time constants, isolating the coefficient substitution. For an
+unscaled contact-count test, use `--home-weights unit-contacts --stability-only`
+to record the one-second straight-walk activity probe. The coefficient audit
+also reconstructs the actual starting weights of the last fine-tuning from
+its verified parent checkpoint and records per-edge and group differences.
+The original decoder is retained as a diagnostic in the reset experiments;
+its error after substitution measures the old readout's compatibility with
+the changed activity.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash

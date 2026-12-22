@@ -43,19 +43,26 @@ def annotations(anatomy, body_ids):
     return [by_id[body] for body in body_ids], sha
 
 
-def replay(network, circuit, dt, design):
-    """Replay all rotated paths in a split and sample at common time points."""
+def replay_protocols(design):
+    """Return the rotated movement protocols used by the prescribed-path probes."""
     headings = list(range(design["rotation"], 360, 60))
     time = np.arange(round(END_S / SAMPLE_S) + 1) * SAMPLE_S
     curve_times = time[(time >= OUTBOUND_S) & (time < END_S)]
-    samples = []
+    protocols = []
     for turn in design["turn_rates"]:
         for heading in headings:
             path = [[0., heading, WALK_SPEED, 0.]]
             path.extend([t, (heading + (t - OUTBOUND_S) * turn) % 360, WALK_SPEED, 0.]
                         for t in curve_times)
             path.append([END_S, heading, 0., 0.])
-            samples.append(sample_protocol(path, dt))
+            protocols.append(path)
+    return time, headings, protocols
+
+
+def replay(network, circuit, dt, design):
+    """Replay all rotated paths in a split and sample at common time points."""
+    time, headings, protocols = replay_protocols(design)
+    samples = [sample_protocol(path, dt) for path in protocols]
     inputs = network.D.new_tensor(np.stack([encode(circuit, controls) for controls, _ in samples]))
     prediction, rates = network(inputs, dt)
     indices = np.rint(time / dt).astype(int)
