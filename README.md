@@ -1485,6 +1485,33 @@ The original decoder is retained as a diagnostic in the reset experiments;
 its error after substitution measures the old readout's compatibility with
 the changed activity.
 
+### Assay connection strengths from the frozen home-vector circuit to FC2
+
+```bash
+python -m fly_connectome.home_vector.analysis.fc2_connection_assay \
+  results/vdeltai_b-expanded-seed3-u500 --checkpoint-update 450 \
+  --survey results/pfl3-anatomy-survey-20261218 \
+  --goal-input results/fc2-goal-input-survey-20261219 \
+  --output results/fc2-connection-assay
+```
+
+This assay retains the learned home-vector dynamics and the measured
+recurrent-population-to-FC2 edges. FC2 uses the same positive bias, time
+constant and feedforward rate update as the preceding replay. It compares
+unit coefficients, a fitted common positive gain, individual coefficients
+bounded between half and twice that gain, and unrestricted nonnegative
+individual coefficients. All fits minimize squared error from the spatial
+FC2 prescription on the fit paths at true home distances of at least 1 mm.
+The validation, test and matched-history paths are evaluated with those
+fixed coefficients. The explicit decoder remains a reference measurement.
+The fit uses exponentially filtered presynaptic activities because the
+positive inputs and bias keep the ReLU in its linear region. Each condition
+is checked against the common neural update on one path per suite.
+Outputs include the fitted coefficients, sampled FC2 activity, activity
+RMSE, bearing errors and matched-history separation. The unrestricted fit
+can assign zero or very large coefficients, so assess activity errors and
+coefficient magnitudes alongside angular accuracy.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
