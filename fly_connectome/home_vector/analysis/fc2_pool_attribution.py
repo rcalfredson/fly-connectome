@@ -32,7 +32,7 @@ def contributions(errors, names):
 
 
 @torch.inference_mode()
-def filtered_rates(network, circuit, paths, dt):
+def filtered_rates(network, circuit, paths, dt, *, include_raw=False):
     # Positive bias, nonnegative rates and weights, no FC2 recurrence. The ReLU
     # is linear here, so we can filter the sources once before applying weights.
     samples = [sample_protocol(path, dt) for path in paths]
@@ -48,7 +48,10 @@ def filtered_rates(network, circuit, paths, dt):
         if step % stride == 0:
             output.append(state.copy())
         state += alpha * (drive - state)
-    return np.stack(output, axis=1)
+    filtered = np.stack(output, axis=1)
+    if include_raw:
+        return filtered, rates.numpy()[:, ::stride].copy()
+    return filtered
 
 
 def analyze(training, bundles, output, settings):
