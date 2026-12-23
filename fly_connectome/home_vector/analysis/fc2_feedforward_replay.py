@@ -60,6 +60,30 @@ def prepare_contacts(circuit, survey, goal_input):
     return fc2, edges, weights
 
 
+def relay_contacts(circuit, fc2, audit):
+    """Build only the two directed projections in the hDeltaH relay."""
+    neurons = pd.read_csv(audit / "neurons.csv")
+    relay = neurons.loc[neurons.type.eq("hDeltaH")].set_index("bodyId")
+    if len(relay) != 8 or relay.index.has_duplicates or not relay.consensusNt.eq("acetylcholine").all():
+        raise ValueError("Require eight distinct cholinergic hDeltaH cells.")
+    home = pd.Series(circuit.dynamic_types, index=circuit.dynamic_ids)
+    matrices, tables = [], []
+    for direction, sources, targets in (("incoming", home, relay.type), ("outgoing", relay.type, fc2.type)):
+        data = pd.read_csv(audit / f"{direction}.csv")
+        selected = data.bodyId_pre.isin(sources.index) & data.bodyId_post.isin(targets.index)
+        edges = data.loc[selected, ["bodyId_pre", "bodyId_post", "weight"]].rename(columns={"weight": "contacts"})
+        edges["source_type"] = edges.bodyId_pre.map(sources)
+        edges["target_type"] = edges.bodyId_post.map(targets)
+        edges["source_group"] = "recurrent" if direction == "incoming" else "hDeltaH"
+        edges["denominator"] = (edges.groupby(["source_type", "target_type"]).contacts.transform("sum")
+                                / edges.target_type.map(targets.value_counts()))
+        edges["effective_weight"] = edges.contacts / edges.denominator
+        matrix = edges.pivot(index="bodyId_pre", columns="bodyId_post", values="effective_weight")
+        matrices.append(matrix.reindex(index=sources.index, columns=targets.index).fillna(0).to_numpy())
+        tables.append(edges)
+    return relay, pd.concat(tables, ignore_index=True), matrices
+
+
 def protocols():
     _, headings, rotated = paths.replay_protocols(paths.DESIGNS["test"])
     labels = [dict(heading_deg=heading, history=str(turn)) for turn in paths.DESIGNS["test"]["turn_rates"]
@@ -171,7 +195,7 @@ def angle(vector):
 
 
 @torch.inference_mode()
-def replay(network, circuit, dt, paths_list, weights):
+def replay(network, circuit, dt, paths_list, weights, relay=None):
     samples = [sample_protocol(protocol, dt) for protocol in paths_list]
     pfn = network.D.new_tensor(np.stack([encode(circuit, controls) for controls, _ in samples]))
     prediction, rates = network(pfn, dt)
@@ -184,19 +208,27 @@ def replay(network, circuit, dt, paths_list, weights):
     controls = np.stack([controls[indices] for controls, _ in samples])
     # The same ReLU/exponential-Euler update used by HomeVectorNetwork, with
     # zero FC2 recurrence. Parent states are computed once and never modified.
-    w = rates.new_tensor(weights)
-    size = w.shape[1]
-    zero = w.new_zeros((size, size))
-    bias = w.new_full((size,), BIAS)
-    alpha = w.new_full((size,), -np.expm1(-dt / TAU_S))
-    pfn_drive = pfn @ w[:network.input_size]
-    recurrent_drive = rates @ w[network.input_size:]
-    result = {}
-    for name, drive in (("recurrent", recurrent_drive), ("pfns", pfn_drive), ("combined", recurrent_drive + pfn_drive)):
+    def response(drive):
+        size = drive.shape[-1]
         initial = drive.new_zeros((drive.shape[0], size))
-        _, response = recurrent_block(initial, drive[:, :-1].transpose(0, 1), zero, bias, alpha)
-        full = torch.cat([initial[:, None], response], dim=1)
-        result[name] = full[:, indices].numpy()
+        zero = drive.new_zeros((size, size))
+        bias = drive.new_full((size,), BIAS)
+        alpha = drive.new_full((size,), -np.expm1(-dt / TAU_S))
+        _, states = recurrent_block(initial, drive[:, :-1].transpose(0, 1), zero, bias, alpha)
+        return torch.cat([initial[:, None], states], dim=1)
+
+    w = rates.new_tensor(weights)
+    direct = rates @ w[network.input_size:]
+    if relay is None:
+        secondary = pfn @ w[:network.input_size]
+        drives = {"recurrent": direct, "pfns": secondary}
+    else:
+        incoming, outgoing = relay
+        relay_rates = response(rates @ rates.new_tensor(incoming))
+        secondary = relay_rates @ rates.new_tensor(outgoing)
+        drives = {"direct": direct, "hDeltaH": secondary}
+    drives["combined"] = direct + secondary
+    result = {name: response(drive)[:, indices].numpy() for name, drive in drives.items()}
     return indices * dt, controls, target, prediction[:, indices].numpy(), result
 
 
@@ -270,11 +302,12 @@ def matched_history_separation(traces):
 
 
 def plot(output, traces, separation):
+    conditions = traces.condition.unique()
     base = traces.loc[traces.suite.eq("rotated_paths") & traces.population.eq("all")]
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.2), layout="constrained")
     for ax, turn in zip(axes, paths.DESIGNS["test"]["turn_rates"], strict=True):
         selected = base.loc[base.history.eq(str(turn)) & base.true_distance_mm.ge(1.)]
-        for name in CONDITIONS:
+        for name in conditions:
             values = selected.loc[selected.condition.eq(name)].groupby("time_s").bearing_error_deg.median()
             ax.plot(values.index, values, label=name)
         values = selected.loc[selected.condition.eq("combined")].groupby("time_s").decoded_error_deg.median()
@@ -287,7 +320,7 @@ def plot(output, traces, separation):
     plt.close(fig)
     # Compare between different histories while the current inputs match.
     fig, ax = plt.subplots(figsize=(8, 4.3), layout="constrained")
-    for name in CONDITIONS:
+    for name in conditions:
         values = separation.loc[separation.condition.eq(name)].groupby("time_s").fc2_separation_deg.median()
         ax.plot(values.index-SHARED_START_S, values, label=name)
     values = separation.loc[separation.condition.eq("combined")].groupby("time_s")[["true_separation_deg", "decoder_separation_deg"]].median()
@@ -301,7 +334,7 @@ def plot(output, traces, separation):
     plt.close(fig)
 
 
-def run(training, survey, goal_input, output, checkpoint_update=None, home_weights="learned", stability_only=False):
+def run(training, survey, goal_input, output, checkpoint_update=None, home_weights="learned", stability_only=False, hdeltah_audit=None):
     training, survey, goal_input = (Path(p).resolve() for p in (training, survey, goal_input))
     hashes = {str(p): digest(p / "manifest.json") for p in (training, survey, goal_input)}
     tm, sm, gm = [verify_bundle(p) for p in (training, survey, goal_input)]
@@ -314,17 +347,40 @@ def run(training, survey, goal_input, output, checkpoint_update=None, home_weigh
     network, circuit, dt, checkpoint = decoded.load_return_network(training, checkpoint_update)
     network.eval()
     fc2, edges, weights = prepare_contacts(circuit, survey, goal_input)
-    output, record = begin(output, "home_vector_fc2_feedforward_replay_v1", inputs=hashes, checkpoint=checkpoint,
+    relay = None
+    conditions = CONDITIONS
+    kind = "home_vector_fc2_feedforward_replay_v1"
+    if hdeltah_audit is not None:
+        if stability_only or home_weights != "learned":
+            raise ValueError("The hDeltaH comparison requires full replay with learned home weights.")
+        audit = Path(hdeltah_audit).resolve()
+        hashes[str(audit)] = digest(audit / "manifest.json")
+        manifest = verify_bundle(audit)
+        inputs = manifest["settings"]["inputs"]
+        if (manifest["kind"] != "home_vector_fc2_hdelta_audit_v1"
+                or manifest["snapshot"] != sm["snapshot"]
+                or any(inputs.get(str(p)) != hashes[str(p)] for p in (survey, goal_input))
+                or inputs.get(sm["settings"]["source"]) != tm["settings"]["source_manifest_sha256"]):
+            raise ValueError("Require a matching hDeltaH audit.")
+        relay_cells, relay_edges, relay = relay_contacts(circuit, fc2, audit)
+        edges = pd.concat([edges.loc[edges.source_group.eq("recurrent")], relay_edges], ignore_index=True)
+        conditions = ("direct", "hDeltaH", "combined")
+        kind = "home_vector_hdeltah_feedforward_v1"
+    output, record = begin(output, kind, inputs=hashes, checkpoint=checkpoint,
                            fc2_bias=BIAS, fc2_tau_s=TAU_S, neural_dt_s=dt, sample_s=SAMPLE_S,
-                           normalization="per source-type / FC2 target-type projection mean contact count",
-                           conditions=CONDITIONS, reference="spatial FC2 prescription from true home bearing",
+                           normalization="per source-type / target-type projection mean contact count",
+                           conditions=conditions, reference="spatial FC2 prescription from true home bearing",
                            phase_measurement="fixed cosine/sine spatial harmonic, separate DC per FC2 type",
                            valid_true_distance_mm=1., fc2_recurrence=False,
                            home_weights=home_weights, home_intrinsic_parameters="frozen learned bias and tau",
                            stability_only=stability_only)
     record["analysis_sha256"] = {Path(file).name: digest(file) for file in (__file__, paths.__file__, decoded.__file__)}
     try:
-        coefficient_audit(network, circuit, tm["settings"], dt, output)
+        if relay is not None:
+            relay_cells.to_csv(output / "hdeltah_cells.csv")
+            record["settings"].update(hdeltah_bias=BIAS, hdeltah_tau_s=TAU_S, relay_recurrence=False)
+        else:
+            coefficient_audit(network, circuit, tm["settings"], dt, output)
         probe = stability_probe(network, circuit, dt, "learned")
         set_home_weights(network, circuit, home_weights)
         if home_weights != "learned":
@@ -338,7 +394,7 @@ def run(training, survey, goal_input, output, checkpoint_update=None, home_weigh
         tables = []
         frozen = {name: tensor.clone() for name, tensor in network.state_dict().items()}
         for suite, labels, movement in (() if stability_only else protocols()):
-            time, controls, target, predictions, activities = replay(network, circuit, dt, movement, weights)
+            time, controls, target, predictions, activities = replay(network, circuit, dt, movement, weights, relay)
             if suite == "matched_histories":
                 shared = controls.reshape(len(HEADINGS_DEG), len(HISTORIES), len(time), 3)[:, :, time >= SHARED_START_S]
                 np.testing.assert_array_equal(shared, np.broadcast_to(shared[:, :1], shared.shape))
@@ -372,11 +428,12 @@ def main():
     parser.add_argument("--survey", type=Path, required=True)
     parser.add_argument("--goal-input", type=Path, required=True)
     parser.add_argument("--checkpoint-update", type=int)
+    parser.add_argument("--hdeltah-audit", type=Path, help="Compare direct, hDeltaH-only and combined FC2 pathways.")
     parser.add_argument("--home-weights", choices=HOME_WEIGHT_MODES, default="learned")
     parser.add_argument("--stability-only", action="store_true", help="Run the one-second activity probe without the full FC2 replays.")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    run(args.training, args.survey, args.goal_input, args.output, args.checkpoint_update, args.home_weights, args.stability_only)
+    run(args.training, args.survey, args.goal_input, args.output, args.checkpoint_update, args.home_weights, args.stability_only, args.hdeltah_audit)
 
 
 if __name__ == "__main__":
