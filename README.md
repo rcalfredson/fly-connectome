@@ -1593,6 +1593,31 @@ activity RMSE, and matched-history separation. No new weight fitting is
 performed, so the comparison measures the effect of introducing feedback
 into the previously established input conditions.
 
+### Survey omitted hDelta inputs to FC2 and FB5A
+
+```bash
+python -m fly_connectome.home_vector.fc2_hdelta_audit \
+  results/cx-home-vector-vdeltai_b-data-20261218 \
+  --survey results/pfl3-anatomy-survey-20261218 \
+  --fb5a results/fb5a-feedback-audit-20261222 \
+  --goal-input results/fc2-goal-input-survey-20261219 \
+  --output results/fc2-hdelta-audit
+```
+
+This survey retrieves all incoming and outgoing contacts of hDeltaL,
+hDeltaH and hDeltaE from the same MaleCNS snapshot as the preceding
+anatomical surveys. Add `--contacts-from results/fc2-hdelta-audit-20261222`
+to reproduce the analysis offline. Incoming totals are reconciled against
+the candidate neuron annotations, and overlapping FC2, PFL3, FB5A and
+intercandidate connections are cross-checked. The tables identify which
+existing circuit populations drive the candidates, their feedback to the
+existing circuit, and their routes to FC2, FB5A and PFL3. Two-hop path counts
+enumerate distinct presynaptic/relay/postsynaptic triples. They measure
+anatomical connectivity, without weighting paths by physiological efficacy.
+FC2 output profiles report angular concentration using the previously
+established spatial goal-angle mapping. In outgoing tables the transmitter
+column describes the receiving partner's annotation.
+
 ### PFL3 steering with exact heading and goal bearing
 
 ```bash
