@@ -84,6 +84,24 @@ def relay_contacts(circuit, fc2, audit):
     return relay, pd.concat(tables, ignore_index=True), matrices
 
 
+def pool_inputs(edges, mode):
+    """Share a per-contact weight within each selected receiving population.
+
+    Preserve the original sum of weights per target type across all pathways.
+    Apply before isolating pathways so their gains stay fixed across conditions.
+    """
+    if mode not in ("relay", "fc2", "both"):
+        raise ValueError(f"Unknown pooling mode: {mode}")
+    edges = edges.copy()
+    relay = edges.target_type.eq("hDeltaH")
+    selected = {"relay": relay, "fc2": ~relay, "both": relay | ~relay}[mode]
+    groups = edges.loc[selected].groupby("target_type")
+    denominator = groups.contacts.transform("sum") / groups.effective_weight.transform("sum")
+    edges.loc[selected, "denominator"] = denominator
+    edges.loc[selected, "effective_weight"] = edges.loc[selected, "contacts"] / denominator
+    return edges
+
+
 def protocols():
     _, headings, rotated = paths.replay_protocols(paths.DESIGNS["test"])
     labels = [dict(heading_deg=heading, history=str(turn)) for turn in paths.DESIGNS["test"]["turn_rates"]
@@ -334,7 +352,10 @@ def plot(output, traces, separation):
     plt.close(fig)
 
 
-def run(training, survey, goal_input, output, checkpoint_update=None, home_weights="learned", stability_only=False, hdeltah_audit=None):
+def run(training, survey, goal_input, output, checkpoint_update=None, home_weights="learned", stability_only=False, hdeltah_audit=None,
+        pool="none"):
+    if pool != "none" and hdeltah_audit is None:
+        raise ValueError("--pool-inputs requires --hdeltah-audit.")
     training, survey, goal_input = (Path(p).resolve() for p in (training, survey, goal_input))
     hashes = {str(p): digest(p / "manifest.json") for p in (training, survey, goal_input)}
     tm, sm, gm = [verify_bundle(p) for p in (training, survey, goal_input)]
@@ -364,11 +385,22 @@ def run(training, survey, goal_input, output, checkpoint_update=None, home_weigh
             raise ValueError("Require a matching hDeltaH audit.")
         relay_cells, relay_edges, relay = relay_contacts(circuit, fc2, audit)
         edges = pd.concat([edges.loc[edges.source_group.eq("recurrent")], relay_edges], ignore_index=True)
+        if pool != "none":
+            edges = pool_inputs(edges, pool)
+
+            def matrix(sources, targets):
+                table = edges.pivot(index="bodyId_pre", columns="bodyId_post", values="effective_weight")
+                return table.reindex(index=sources, columns=targets).fillna(0).to_numpy()
+
+            weights[network.input_size:] = matrix(circuit.dynamic_ids, fc2.index)
+            relay = (matrix(circuit.dynamic_ids, relay_cells.index), matrix(relay_cells.index, fc2.index))
         conditions = ("direct", "hDeltaH", "combined")
         kind = "home_vector_hdeltah_feedforward_v1"
     output, record = begin(output, kind, inputs=hashes, checkpoint=checkpoint,
                            fc2_bias=BIAS, fc2_tau_s=TAU_S, neural_dt_s=dt, sample_s=SAMPLE_S,
-                           normalization="per source-type / target-type projection mean contact count",
+                           normalization=("per source-type / target-type projection mean contact count" if pool == "none"
+                                          else "pool selected target types preserving total weight per target type"),
+                           pool_inputs=pool,
                            conditions=conditions, reference="spatial FC2 prescription from true home bearing",
                            phase_measurement="fixed cosine/sine spatial harmonic, separate DC per FC2 type",
                            valid_true_distance_mm=1., fc2_recurrence=False,
@@ -429,11 +461,13 @@ def main():
     parser.add_argument("--goal-input", type=Path, required=True)
     parser.add_argument("--checkpoint-update", type=int)
     parser.add_argument("--hdeltah-audit", type=Path, help="Compare direct, hDeltaH-only and combined FC2 pathways.")
+    parser.add_argument("--pool-inputs", choices=("none", "relay", "fc2", "both"), default="none",
+                        help="Pool source types onto hDeltaH, FC2 subtypes, or both in the relay assay.")
     parser.add_argument("--home-weights", choices=HOME_WEIGHT_MODES, default="learned")
     parser.add_argument("--stability-only", action="store_true", help="Run the one-second activity probe without the full FC2 replays.")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    run(args.training, args.survey, args.goal_input, args.output, args.checkpoint_update, args.home_weights, args.stability_only, args.hdeltah_audit)
+    run(args.training, args.survey, args.goal_input, args.output, args.checkpoint_update, args.home_weights, args.stability_only, args.hdeltah_audit, args.pool_inputs)
 
 
 if __name__ == "__main__":
